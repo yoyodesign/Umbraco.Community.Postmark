@@ -1,0 +1,8 @@
+{
+  "$schema": "appsettings-schema.json",
+  "Postmark": {
+    "ServerToken": "",
+    "MessageStream": "outbound",
+    "From": ""
+  }
+}
