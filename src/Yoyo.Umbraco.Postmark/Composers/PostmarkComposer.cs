@@ -13,9 +13,9 @@ namespace Yoyo.Umbraco.Postmark.Composers;
 /// </summary>
 public class PostmarkComposer : IComposer
 {
-    public void Compose(IUmbracoBuilder builder)
-    {
-        builder.Services.Configure<PostmarkSettings>(builder.Config.GetSection(PostmarkSettings.SectionName));
-        builder.Services.AddUnique<IEmailSender, PostmarkEmailSender>();
-    }
+	public void Compose(IUmbracoBuilder builder)
+	{
+		builder.Services.Configure<PostmarkSettings>(builder.Config.GetSection(PostmarkSettings.SectionName));
+		builder.Services.AddUnique<IEmailSender, PostmarkEmailSender>();
+	}
 }

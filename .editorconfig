@@ -1,0 +1,14 @@
+root = true
+
+[*]
+indent_style = tab
+indent_size = tab
+tab_width = 4
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Markdown uses leading spaces for nested lists and code blocks
+[*.md]
+indent_style = space
+indent_size = 2
+trim_trailing_whitespace = false

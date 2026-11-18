@@ -1,21 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-  </PropertyGroup>
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+	</PropertyGroup>
 
-  <PropertyGroup>
-    <PackageId>Yoyo.Umbraco.Postmark</PackageId>
-    <Product>Yoyo.Umbraco.Postmark</Product>
-    <Title>Yoyo.Umbraco.Postmark</Title>
-    <Description>Sends Umbraco emails through the Postmark API.</Description>
-  </PropertyGroup>
+	<PropertyGroup>
+		<PackageId>Yoyo.Umbraco.Postmark</PackageId>
+		<Product>Yoyo.Umbraco.Postmark</Product>
+		<Title>Yoyo.Umbraco.Postmark</Title>
+		<Description>Sends Umbraco emails through the Postmark API.</Description>
+	</PropertyGroup>
 
-  <!-- Central package management - versions live in Directory.Packages.props -->
-  <ItemGroup>
-    <PackageReference Include="Umbraco.Cms.Core" />
-    <PackageReference Include="Postmark" />
-  </ItemGroup>
+	<!-- Central package management - versions live in Directory.Packages.props -->
+	<ItemGroup>
+		<PackageReference Include="Umbraco.Cms.Core" />
+		<PackageReference Include="Postmark" />
+	</ItemGroup>
 
 </Project>
