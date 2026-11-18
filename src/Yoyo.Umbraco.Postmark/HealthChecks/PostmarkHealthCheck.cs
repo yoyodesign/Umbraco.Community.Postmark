@@ -137,7 +137,7 @@ public class PostmarkHealthCheck : HealthCheck
 		=> string.IsNullOrWhiteSpace(settings.MessageStream)
 			? Status(
 				StatusResultType.Info,
-				$"Postmark:MessageStream is not configured, so the default '{PostmarkSettings.DefaultMessageStream}' stream is used.")
+				$"Postmark:MessageStream is not configured. Falling back to Postmark's default transactional stream, '{PostmarkSettings.DefaultMessageStream}'.")
 			: Status(StatusResultType.Success, $"Postmark:MessageStream is configured: '{settings.MessageStream.Trim()}'.");
 
 	private static HealthCheckStatus CheckMessageStreamValid(string streamId, StreamLookup? lookup)

@@ -18,9 +18,10 @@ public class PostmarkSettings
 	public string ServerToken { get; set; } = string.Empty;
 
 	/// <summary>
-	/// The alias of the Postmark message stream to send through.
+	/// The ID of the Postmark message stream to send through. Empty when not configured, in which case
+	/// <see cref="DefaultMessageStream"/> is used (see <see cref="GetMessageStreamOrDefault"/>).
 	/// </summary>
-	public string MessageStream { get; set; } = DefaultMessageStream;
+	public string MessageStream { get; set; } = string.Empty;
 
 	/// <summary>
 	/// The message stream ID to send through: <see cref="MessageStream"/>, or <see cref="DefaultMessageStream"/> when it is empty.
