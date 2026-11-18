@@ -8,6 +8,11 @@ public class PostmarkSettings
 	public const string SectionName = "Postmark";
 
 	/// <summary>
+	/// Postmark's default transactional message stream, used when <see cref="MessageStream"/> is empty.
+	/// </summary>
+	public const string DefaultMessageStream = "outbound";
+
+	/// <summary>
 	/// The Postmark Server API token. Email is not sent while this is empty.
 	/// </summary>
 	public string ServerToken { get; set; } = string.Empty;
@@ -15,7 +20,13 @@ public class PostmarkSettings
 	/// <summary>
 	/// The alias of the Postmark message stream to send through.
 	/// </summary>
-	public string MessageStream { get; set; } = "outbound";
+	public string MessageStream { get; set; } = DefaultMessageStream;
+
+	/// <summary>
+	/// The message stream ID to send through: <see cref="MessageStream"/>, or <see cref="DefaultMessageStream"/> when it is empty.
+	/// </summary>
+	public string GetMessageStreamOrDefault()
+		=> string.IsNullOrWhiteSpace(MessageStream) ? DefaultMessageStream : MessageStream.Trim();
 
 	/// <summary>
 	/// The verified Postmark sender used as the From address on every email. Umbraco's own From

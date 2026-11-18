@@ -95,7 +95,7 @@ public class PostmarkEmailSender : IEmailSender
 			Bcc = JoinAddresses(message.Bcc),
 			ReplyTo = replyTo,
 			Subject = message.Subject,
-			MessageStream = string.IsNullOrWhiteSpace(settings.MessageStream) ? "outbound" : settings.MessageStream.Trim(),
+			MessageStream = settings.GetMessageStreamOrDefault(),
 			Tag = string.IsNullOrWhiteSpace(emailType) ? null : emailType,
 		};
 
