@@ -21,21 +21,14 @@ namespace Umbraco.Community.Postmark.Mail;
 /// and Umbraco's original From is moved to Reply-To.
 /// </para>
 /// </remarks>
-public class PostmarkEmailSender : IEmailSender
+public class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> settingsMonitor, ILogger<PostmarkEmailSender> logger)
+	: IEmailSender
 {
 	private const string DefaultAttachmentContentType = "application/octet-stream";
 
-	private readonly IOptionsMonitor<PostmarkSettings> _settings;
-	private readonly ILogger<PostmarkEmailSender> _logger;
 	private readonly Lock _clientLock = new();
 	private PostmarkClient? _client;
 	private string? _clientToken;
-
-	public PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> settings, ILogger<PostmarkEmailSender> logger)
-	{
-		_settings = settings;
-		_logger = logger;
-	}
 
 	public Task SendAsync(EmailMessage message, string emailType)
 		=> SendInternalAsync(message, emailType);
@@ -52,7 +45,7 @@ public class PostmarkEmailSender : IEmailSender
 	/// </summary>
 	public bool CanSendRequiredEmail()
 	{
-		PostmarkSettings settings = _settings.CurrentValue;
+		PostmarkSettings settings = settingsMonitor.CurrentValue;
 		return string.IsNullOrWhiteSpace(settings.ServerToken) == false
 			&& string.IsNullOrWhiteSpace(settings.From) == false;
 	}
@@ -61,11 +54,11 @@ public class PostmarkEmailSender : IEmailSender
 	{
 		ArgumentNullException.ThrowIfNull(message);
 
-		PostmarkSettings settings = _settings.CurrentValue;
+		PostmarkSettings settings = settingsMonitor.CurrentValue;
 
 		if (string.IsNullOrWhiteSpace(settings.ServerToken))
 		{
-			_logger.LogWarning(
+			logger.LogWarning(
 				"Could not send {EmailType} email because no Postmark ServerToken is configured.",
 				emailType);
 			return;
@@ -123,7 +116,7 @@ public class PostmarkEmailSender : IEmailSender
 		}
 		catch (PostmarkValidationException ex)
 		{
-			_logger.LogError(
+			logger.LogError(
 				ex,
 				"Postmark rejected {EmailType} email: {ErrorCode} {ErrorMessage}",
 				emailType,
@@ -133,13 +126,13 @@ public class PostmarkEmailSender : IEmailSender
 		}
 		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or PostmarkResponseException)
 		{
-			_logger.LogError(ex, "Failed to reach Postmark while sending {EmailType} email.", emailType);
+			logger.LogError(ex, "Failed to reach Postmark while sending {EmailType} email.", emailType);
 			throw;
 		}
 
 		if (response.Status != PostmarkStatus.Success)
 		{
-			_logger.LogError(
+			logger.LogError(
 				"Postmark rejected {EmailType} email: {ErrorCode} {ErrorMessage}",
 				emailType,
 				response.ErrorCode,
@@ -149,7 +142,7 @@ public class PostmarkEmailSender : IEmailSender
 				$"Postmark failed to send {emailType} email ({response.ErrorCode}): {response.Message}");
 		}
 
-		_logger.LogInformation(
+		logger.LogInformation(
 			"Sent {EmailType} email via Postmark (MessageID {MessageId}).",
 			emailType,
 			response.MessageID);

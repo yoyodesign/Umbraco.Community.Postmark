@@ -32,7 +32,11 @@ namespace Umbraco.Community.Postmark.HealthChecks;
 	"Postmark",
 	Description = "Checks the Postmark email settings and that Postmark accepts the server token and message stream.",
 	Group = "Postmark")]
-public class PostmarkHealthCheck : HealthCheck
+public class PostmarkHealthCheck(
+	IOptionsMonitor<PostmarkSettings> settingsMonitor,
+	IEmailSender emailSender,
+	ILogger<PostmarkHealthCheck> logger)
+	: HealthCheck
 {
 	/// <summary>Postmark API error code for a missing or invalid server token.</summary>
 	private const int InvalidServerTokenErrorCode = 10;
@@ -49,23 +53,9 @@ public class PostmarkHealthCheck : HealthCheck
 
 	private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
-	private readonly IOptionsMonitor<PostmarkSettings> _settings;
-	private readonly IEmailSender _emailSender;
-	private readonly ILogger<PostmarkHealthCheck> _logger;
-
-	public PostmarkHealthCheck(
-		IOptionsMonitor<PostmarkSettings> settings,
-		IEmailSender emailSender,
-		ILogger<PostmarkHealthCheck> logger)
-	{
-		_settings = settings;
-		_emailSender = emailSender;
-		_logger = logger;
-	}
-
 	public override async Task<IEnumerable<HealthCheckStatus>> GetStatusAsync()
 	{
-		PostmarkSettings settings = _settings.CurrentValue;
+		PostmarkSettings settings = settingsMonitor.CurrentValue;
 		if (settings.Enabled == false)
 		{
 			return [CheckDisabled()];
@@ -107,22 +97,22 @@ public class PostmarkHealthCheck : HealthCheck
 	/// The only row shown while <c>Postmark:Enabled</c> is <c>false</c>: the other settings aren't used then.
 	/// </summary>
 	private HealthCheckStatus CheckDisabled()
-		=> _emailSender is PostmarkEmailSender
+		=> emailSender is PostmarkEmailSender
 			? Status(
 				StatusResultType.Warning,
 				"Postmark:Enabled is false, but Umbraco is still sending email through Postmark. " +
 				"The setting is read at startup, so restart the site to switch back to Umbraco's own email sender.")
 			: Status(
 				StatusResultType.Info,
-				$"Postmark is disabled by Postmark:Enabled, so Umbraco is sending email through {_emailSender.GetType().FullName} " +
+				$"Postmark is disabled by Postmark:Enabled, so Umbraco is sending email through {emailSender.GetType().FullName} " +
 				"using its own settings, such as Umbraco:CMS:Global:Smtp.");
 
 	private HealthCheckStatus CheckEmailSender()
-		=> _emailSender is PostmarkEmailSender
+		=> emailSender is PostmarkEmailSender
 			? Status(StatusResultType.Success, "Umbraco is sending email through Postmark.")
 			: Status(
 				StatusResultType.Error,
-				$"Umbraco is not sending email through Postmark. The active IEmailSender is {_emailSender.GetType().FullName}, " +
+				$"Umbraco is not sending email through Postmark. The active IEmailSender is {emailSender.GetType().FullName}, " +
 				"so another package or composer has replaced it. If Postmark:Enabled was just changed to true, restart the site.");
 
 	private static HealthCheckStatus CheckServerTokenConfigured(PostmarkSettings settings)
@@ -232,7 +222,7 @@ public class PostmarkHealthCheck : HealthCheck
 
 		// A test send only means something when it goes through this sender with a token Postmark accepted.
 		bool tokenAccepted = lookup is { ConnectionError: null } && lookup.ErrorCode != InvalidServerTokenErrorCode;
-		if (tokenAccepted && _emailSender is PostmarkEmailSender)
+		if (tokenAccepted && emailSender is PostmarkEmailSender)
 		{
 			status.Actions =
 			[
@@ -252,8 +242,8 @@ public class PostmarkHealthCheck : HealthCheck
 
 	private async Task<HealthCheckStatus> SendTestEmailAsync()
 	{
-		PostmarkSettings settings = _settings.CurrentValue;
-		if (_emailSender is not PostmarkEmailSender
+		PostmarkSettings settings = settingsMonitor.CurrentValue;
+		if (emailSender is not PostmarkEmailSender
 			|| string.IsNullOrWhiteSpace(settings.ServerToken)
 			|| string.IsNullOrWhiteSpace(settings.From))
 		{
@@ -275,7 +265,7 @@ public class PostmarkHealthCheck : HealthCheck
 
 		try
 		{
-			await _emailSender.SendAsync(message, TestEmailType, enableNotification: false, expires: null);
+			await emailSender.SendAsync(message, TestEmailType, enableNotification: false, expires: null);
 		}
 		catch (PostmarkValidationException ex)
 		{
@@ -307,7 +297,7 @@ public class PostmarkHealthCheck : HealthCheck
 		}
 		catch (PostmarkValidationException ex)
 		{
-			_logger.LogWarning(
+			logger.LogWarning(
 				ex,
 				"Postmark health check: message stream '{StreamId}' lookup was rejected: {ErrorCode} {ErrorMessage}",
 				streamId,
@@ -318,7 +308,7 @@ public class PostmarkHealthCheck : HealthCheck
 		}
 		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException or PostmarkResponseException)
 		{
-			_logger.LogWarning(ex, "Postmark health check could not reach the Postmark API.");
+			logger.LogWarning(ex, "Postmark health check could not reach the Postmark API.");
 
 			return new StreamLookup(null, null, null, ex);
 		}
