@@ -75,9 +75,10 @@ internal sealed class TestPostmarkEmailSender(
 internal sealed class TestPostmarkHealthCheck(
 	IOptionsMonitor<PostmarkSettings> settingsMonitor,
 	IEmailSender emailSender,
+	PostmarkTestEmailResults testEmailResults,
 	ILogger<PostmarkHealthCheck> logger,
 	string apiBaseUri)
-	: PostmarkHealthCheck(settingsMonitor, emailSender, logger)
+	: PostmarkHealthCheck(settingsMonitor, emailSender, testEmailResults, logger)
 {
 	internal override PostmarkClient CreateClient(string serverToken) => new(serverToken, apiBaseUri);
 }

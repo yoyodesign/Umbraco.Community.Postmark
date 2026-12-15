@@ -5,6 +5,7 @@ using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Mail;
 using Umbraco.Extensions;
 using Umbraco.Community.Postmark.Configuration;
+using Umbraco.Community.Postmark.HealthChecks;
 using Umbraco.Community.Postmark.Mail;
 
 namespace Umbraco.Community.Postmark.Composers;
@@ -19,6 +20,9 @@ public class PostmarkComposer : IComposer
 	{
 		IConfigurationSection section = builder.Config.GetSection(PostmarkSettings.SectionName);
 		builder.Services.Configure<PostmarkSettings>(section);
+
+		// The health check is transient, so its last test email result is kept here.
+		builder.Services.AddSingleton<PostmarkTestEmailResults>();
 
 		// Bound here so the default for Enabled lives only on PostmarkSettings.
 		PostmarkSettings settings = section.Get<PostmarkSettings>() ?? new PostmarkSettings();

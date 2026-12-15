@@ -26,6 +26,10 @@ namespace Umbraco.Community.Postmark.HealthChecks;
 /// <c>Send test email</c> action instead. It sends one real email to Postmark's black-hole address, which Postmark
 /// accepts only if the From address is a verified sender, and which counts towards the monthly sending limit.
 /// </para>
+/// <para>
+/// The backoffice doesn't show the status an action returns, so the action's result is kept in
+/// <see cref="PostmarkTestEmailResults"/> and shown as a row when the backoffice reruns the checks after the action.
+/// </para>
 /// </remarks>
 [HealthCheck(
 	"6f2d9a64-3c1b-4f0e-9a7d-2b5c8e1f4a93",
@@ -35,6 +39,7 @@ namespace Umbraco.Community.Postmark.HealthChecks;
 public class PostmarkHealthCheck(
 	IOptionsMonitor<PostmarkSettings> settingsMonitor,
 	IEmailSender emailSender,
+	PostmarkTestEmailResults testEmailResults,
 	ILogger<PostmarkHealthCheck> logger)
 	: HealthCheck
 {
@@ -79,6 +84,11 @@ public class PostmarkHealthCheck(
 		statuses.Add(CheckMessageStreamConfigured(settings));
 		statuses.Add(CheckMessageStreamValid(streamId, lookup));
 		statuses.Add(CheckFrom(settings, lookup));
+
+		if (GetLastTestEmail(settings, streamId) is { } lastTestEmail)
+		{
+			statuses.Add(lastTestEmail);
+		}
 
 		return statuses;
 	}
@@ -260,26 +270,46 @@ public class PostmarkHealthCheck(
 		string from = settings.From.Trim();
 		string streamId = settings.GetMessageStreamOrDefault();
 
+		HealthCheckStatus status;
 		try
 		{
 			await emailSender.SendAsync(message, TestEmailType, enableNotification: false, expires: null);
+
+			status = Status(
+				StatusResultType.Success,
+				$"Postmark accepted a test email from {from} through stream '{streamId}', so the From address is a verified sender. " +
+				$"It counts as one email towards your monthly limit and appears in Postmark's activity tagged '{TestEmailType}'.");
 		}
 		catch (PostmarkValidationException ex)
 		{
-			return Status(
+			status = Status(
 				StatusResultType.Error,
 				$"Postmark rejected the test email from {from} through stream '{streamId}' ({ex.Response?.ErrorCode}): " +
 				$"{ex.Response?.Message ?? ex.Message}");
 		}
 		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException or PostmarkResponseException or InvalidOperationException)
 		{
-			return Status(StatusResultType.Error, $"The test email from {from} could not be sent: {ex.Message}");
+			status = Status(StatusResultType.Error, $"The test email from {from} could not be sent: {ex.Message}");
 		}
 
-		return Status(
-			StatusResultType.Success,
-			$"Postmark accepted a test email from {from} through stream '{streamId}', so the From address is a verified sender. " +
-			$"It counts as one email towards your monthly limit and appears in Postmark's activity tagged '{TestEmailType}'.");
+		testEmailResults.Record(settings.ServerToken.Trim(), from, streamId, status.ResultType, status.Message);
+		return status;
+	}
+
+	/// <summary>
+	/// The result of the last test email, while the settings it was sent with are still the current ones.
+	/// </summary>
+	private HealthCheckStatus? GetLastTestEmail(PostmarkSettings settings, string streamId)
+	{
+		if (string.IsNullOrWhiteSpace(settings.ServerToken) || string.IsNullOrWhiteSpace(settings.From))
+		{
+			return null;
+		}
+
+		PostmarkTestEmailResults.Entry? last = testEmailResults.GetLast(settings.ServerToken.Trim(), settings.From.Trim(), streamId);
+		return last is null
+			? null
+			: Status(last.ResultType, $"Last test email, sent {last.SentAt:yyyy-MM-dd HH:mm:ss} UTC: {last.Message}");
 	}
 
 	/// <summary>

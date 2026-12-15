@@ -41,7 +41,8 @@ All Postmark setup lives in this section. The package does not read Umbraco's SM
 `Umbraco:CMS:Global:Smtp:From` is not used as a fallback for `From`.
 
 The **Postmark** health check in the backoffice (Settings > Health Check) validates these settings against the
-Postmark API and can send a test email.
+Postmark API and can send a test email. The test email's result appears as a **Last test email** row once the checks
+rerun, and is shown until the site restarts or the Postmark settings change.
 
 Before sending a password reset, Umbraco asks the package whether Postmark is available. The package checks that
 Postmark accepts the server token and that the message stream can send email. If not, the backoffice login screen
