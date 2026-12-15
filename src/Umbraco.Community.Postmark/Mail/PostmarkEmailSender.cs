@@ -31,9 +31,26 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 
 	private static readonly FileExtensionContentTypeProvider ContentTypeProvider = new();
 
+	/// <summary>How long the availability check may take before Postmark is treated as unavailable.</summary>
+	internal static readonly TimeSpan AvailabilityCheckTimeout = TimeSpan.FromSeconds(10);
+
+	/// <summary>How long a successful availability check is reused before Postmark is checked again.</summary>
+	internal static readonly TimeSpan AvailableCacheDuration = TimeSpan.FromSeconds(60);
+
+	/// <summary>How long a failed availability check is reused, kept short so recovery is noticed quickly.</summary>
+	internal static readonly TimeSpan UnavailableCacheDuration = TimeSpan.FromSeconds(15);
+
 	private readonly Lock _clientLock = new();
 	private PostmarkClient? _client;
 	private string? _clientToken;
+
+	private readonly Lock _availabilityLock = new();
+	private Task<bool>? _availabilityCheck;
+	private string? _availabilityKey;
+	private DateTimeOffset _availabilityExpiry;
+
+	/// <summary>The clock for the availability cache. Tests replace it to control expiry.</summary>
+	internal TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
 	public Task SendAsync(EmailMessage message, string emailType)
 		=> SendInternalAsync(message, emailType);
@@ -46,13 +63,40 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 
 	/// <summary>
 	/// True when a server token and a From address are configured. Umbraco uses this to decide whether to
-	/// offer password reset and user invites.
+	/// offer password reset and user invites. Checks configuration only, without calling Postmark.
 	/// </summary>
-	public bool CanSendRequiredEmail()
+	public bool IsEmailConfigured()
 	{
 		PostmarkSettings settings = settingsMonitor.CurrentValue;
 		return string.IsNullOrWhiteSpace(settings.ServerToken) == false
 			&& string.IsNullOrWhiteSpace(settings.From) == false;
+	}
+
+	/// <inheritdoc cref="IsEmailConfigured"/>
+	[Obsolete("Please use IsEmailConfigured or IsEmailAvailableAsync. Scheduled for removal in Umbraco 19.")]
+	public bool CanSendRequiredEmail() => IsEmailConfigured();
+
+	/// <summary>
+	/// True when email is configured and Postmark accepts the server token and the message stream can send.
+	/// Umbraco calls this before sending a password reset, and shows a "password reset unavailable" message when
+	/// it returns false.
+	/// </summary>
+	/// <remarks>
+	/// Checks with one <c>GET /message-streams/{stream_ID}</c> request, as the health check does. Concurrent callers
+	/// share one check, and its result is reused for <see cref="AvailableCacheDuration"/> (or
+	/// <see cref="UnavailableCacheDuration"/> when unavailable, so recovery is noticed quickly), as Umbraco's own SMTP
+	/// sender does. The cancellation token only stops the caller waiting; it does not cancel the shared check.
+	/// </remarks>
+	public async Task<bool> IsEmailAvailableAsync(CancellationToken cancellationToken = default)
+	{
+		if (IsEmailConfigured() == false)
+		{
+			return false;
+		}
+
+		PostmarkSettings settings = settingsMonitor.CurrentValue;
+		return await GetOrStartAvailabilityCheck(settings.ServerToken.Trim(), settings.GetMessageStreamOrDefault())
+			.WaitAsync(cancellationToken);
 	}
 
 	private async Task SendInternalAsync(EmailMessage message, string emailType)
@@ -133,7 +177,7 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 		PostmarkResponse response;
 		try
 		{
-			response = await GetClient(settings.ServerToken).SendMessageAsync(postmarkMessage);
+			response = await GetClient(settings.ServerToken.Trim()).SendMessageAsync(postmarkMessage);
 		}
 		catch (PostmarkValidationException ex)
 		{
@@ -167,6 +211,67 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 			"Sent {EmailType} email via Postmark (MessageID {MessageId}).",
 			emailType,
 			response.MessageID);
+	}
+
+	/// <summary>
+	/// The running or cached availability check for this server token and stream, starting a new one when there is
+	/// none, the settings changed, or the cached result has expired.
+	/// </summary>
+	private Task<bool> GetOrStartAvailabilityCheck(string serverToken, string streamId)
+	{
+		string key = $"{serverToken}|{streamId}";
+		lock (_availabilityLock)
+		{
+			if (_availabilityCheck is null
+				|| _availabilityKey != key
+				|| (_availabilityCheck.IsCompleted && TimeProvider.GetUtcNow() >= _availabilityExpiry))
+			{
+				_availabilityKey = key;
+				_availabilityCheck = CheckAvailabilityAsync(key, serverToken, streamId);
+			}
+
+			return _availabilityCheck;
+		}
+	}
+
+	private async Task<bool> CheckAvailabilityAsync(string key, string serverToken, string streamId)
+	{
+		bool isAvailable;
+		try
+		{
+			MessageStreamLookup lookup = await MessageStreamLookup.RunAsync(
+				GetClient(serverToken),
+				streamId,
+				AvailabilityCheckTimeout,
+				logger);
+
+			isAvailable = lookup.CanSend;
+
+			// Rejections and connection failures are already logged by the lookup.
+			if (isAvailable == false && lookup.Stream is not null)
+			{
+				logger.LogWarning(
+					"Postmark email is unavailable: message stream '{StreamId}' is archived or cannot send email.",
+					streamId);
+			}
+		}
+		catch (Exception ex)
+		{
+			// A failed check must report unavailable, not fault, or every password reset request would fail.
+			logger.LogWarning(ex, "Could not check whether Postmark is available.");
+			isAvailable = false;
+		}
+
+		lock (_availabilityLock)
+		{
+			// A settings change while this check was running replaced it, so its result must not set the new expiry.
+			if (_availabilityKey == key)
+			{
+				_availabilityExpiry = TimeProvider.GetUtcNow() + (isAvailable ? AvailableCacheDuration : UnavailableCacheDuration);
+			}
+		}
+
+		return isAvailable;
 	}
 
 	private PostmarkClient GetClient(string serverToken)

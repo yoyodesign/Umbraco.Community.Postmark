@@ -38,9 +38,6 @@ public class PostmarkHealthCheck(
 	ILogger<PostmarkHealthCheck> logger)
 	: HealthCheck
 {
-	/// <summary>Postmark API error code for a missing or invalid server token.</summary>
-	private const int InvalidServerTokenErrorCode = 10;
-
 	private const string SendTestEmailAlias = "postmarkSendTestEmail";
 
 	/// <summary>
@@ -64,8 +61,8 @@ public class PostmarkHealthCheck(
 		string streamId = settings.GetMessageStreamOrDefault();
 		bool hasToken = string.IsNullOrWhiteSpace(settings.ServerToken) == false;
 
-		StreamLookup? lookup = hasToken
-			? await LookUpMessageStreamAsync(settings.ServerToken.Trim(), streamId)
+		MessageStreamLookup? lookup = hasToken
+			? await MessageStreamLookup.RunAsync(CreateClient(settings.ServerToken.Trim()), streamId, RequestTimeout, logger)
 			: null;
 
 		var statuses = new List<HealthCheckStatus>
@@ -123,7 +120,7 @@ public class PostmarkHealthCheck(
 				"Set it with user-secrets, appsettings.Local.json or the Postmark__ServerToken environment variable.")
 			: Status(StatusResultType.Success, $"Postmark:ServerToken is configured: {Obfuscate(settings.ServerToken.Trim())}");
 
-	private static HealthCheckStatus CheckServerTokenValid(StreamLookup lookup)
+	private static HealthCheckStatus CheckServerTokenValid(MessageStreamLookup lookup)
 	{
 		if (lookup.ConnectionError is not null)
 		{
@@ -132,7 +129,7 @@ public class PostmarkHealthCheck(
 				$"Postmark:ServerToken could not be validated because the Postmark API could not be reached: {lookup.ConnectionError.Message}");
 		}
 
-		if (lookup.ErrorCode == InvalidServerTokenErrorCode)
+		if (lookup.ErrorCode == MessageStreamLookup.InvalidServerTokenErrorCode)
 		{
 			return Status(
 				StatusResultType.Error,
@@ -149,7 +146,7 @@ public class PostmarkHealthCheck(
 				$"Postmark:MessageStream is not configured. Falling back to Postmark's default transactional stream, '{PostmarkSettings.DefaultMessageStream}'.")
 			: Status(StatusResultType.Success, $"Postmark:MessageStream is configured: '{settings.MessageStream.Trim()}'.");
 
-	private static HealthCheckStatus CheckMessageStreamValid(string streamId, StreamLookup? lookup)
+	private static HealthCheckStatus CheckMessageStreamValid(string streamId, MessageStreamLookup? lookup)
 	{
 		if (lookup is null)
 		{
@@ -165,7 +162,7 @@ public class PostmarkHealthCheck(
 				$"Message stream '{streamId}' could not be checked because the Postmark API could not be reached.");
 		}
 
-		if (lookup.ErrorCode == InvalidServerTokenErrorCode)
+		if (lookup.ErrorCode == MessageStreamLookup.InvalidServerTokenErrorCode)
 		{
 			return Status(
 				StatusResultType.Info,
@@ -201,7 +198,7 @@ public class PostmarkHealthCheck(
 		};
 	}
 
-	private HealthCheckStatus CheckFrom(PostmarkSettings settings, StreamLookup? lookup)
+	private HealthCheckStatus CheckFrom(PostmarkSettings settings, MessageStreamLookup? lookup)
 	{
 		if (string.IsNullOrWhiteSpace(settings.From))
 		{
@@ -221,7 +218,7 @@ public class PostmarkHealthCheck(
 			$"Postmark:From is configured: {address.Address}. Postmark only accepts it if it is a verified sender signature or domain.");
 
 		// A test send only means something when it goes through this sender with a token Postmark accepted.
-		bool tokenAccepted = lookup is { ConnectionError: null } && lookup.ErrorCode != InvalidServerTokenErrorCode;
+		bool tokenAccepted = lookup is { TokenAccepted: true };
 		if (tokenAccepted && emailSender is PostmarkEmailSender)
 		{
 			status.Actions =
@@ -285,35 +282,6 @@ public class PostmarkHealthCheck(
 			$"It counts as one email towards your monthly limit and appears in Postmark's activity tagged '{TestEmailType}'.");
 	}
 
-	private async Task<StreamLookup> LookUpMessageStreamAsync(string serverToken, string streamId)
-	{
-		try
-		{
-			PostmarkMessageStream stream = await CreateClient(serverToken)
-				.GetMessageStream(streamId)
-				.WaitAsync(RequestTimeout);
-
-			return new StreamLookup(stream, null, null, null);
-		}
-		catch (PostmarkValidationException ex)
-		{
-			logger.LogWarning(
-				ex,
-				"Postmark health check: message stream '{StreamId}' lookup was rejected: {ErrorCode} {ErrorMessage}",
-				streamId,
-				ex.Response?.ErrorCode,
-				ex.Response?.Message);
-
-			return new StreamLookup(null, ex.Response?.ErrorCode, ex.Response?.Message ?? ex.Message, null);
-		}
-		catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or TimeoutException or PostmarkResponseException)
-		{
-			logger.LogWarning(ex, "Postmark health check could not reach the Postmark API.");
-
-			return new StreamLookup(null, null, null, ex);
-		}
-	}
-
 	/// <summary>
 	/// Creates the Postmark API client for a server token. Tests override this to point at a fake Postmark API.
 	/// </summary>
@@ -344,13 +312,4 @@ public class PostmarkHealthCheck(
 
 	private static HealthCheckStatus Status(StatusResultType type, string message)
 		=> new(message) { ResultType = type };
-
-	/// <summary>
-	/// The outcome of one <c>GET /message-streams/{stream_ID}</c> request: the stream, a Postmark API error, or a connection failure.
-	/// </summary>
-	private sealed record StreamLookup(
-		PostmarkMessageStream? Stream,
-		int? ErrorCode,
-		string? ErrorMessage,
-		Exception? ConnectionError);
 }

@@ -20,6 +20,16 @@ internal sealed class TestOptionsMonitor<T>(T value) : IOptionsMonitor<T>
 	public IDisposable? OnChange(Action<T, string?> listener) => null;
 }
 
+/// <summary>A clock that only moves when a test advances it.</summary>
+internal sealed class ManualTimeProvider : TimeProvider
+{
+	private DateTimeOffset _utcNow = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+	public override DateTimeOffset GetUtcNow() => _utcNow;
+
+	public void Advance(TimeSpan by) => _utcNow += by;
+}
+
 /// <summary>A logger that keeps every entry so tests can assert on what was logged.</summary>
 internal sealed class ListLogger<T> : ILogger<T>
 {

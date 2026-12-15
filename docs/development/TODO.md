@@ -6,18 +6,6 @@ None of these block basic sending; they cover edge cases where it behaves worse 
 
 Tests live in [`tests/Umbraco.Community.Postmark.Tests`](../../tests/Umbraco.Community.Postmark.Tests).
 
-## Email sending
-
-### Report Postmark availability with `IsEmailAvailableAsync`
-Umbraco 17.9 added `IEmailSender.IsEmailConfigured()` and `IsEmailAvailableAsync()`. Before looking up the user,
-password reset calls `IsEmailAvailableAsync`, and when it returns false the login screen shows a "password reset
-unavailable" message instead of attempting a send. The default implementations just call `CanSendRequiredEmail()`,
-so a bad token or archived stream is only discovered when a send fails.
-
-- Implement `IsEmailAvailableAsync` with the same `GET /message-streams/{id}` lookup the health check uses, cached
-  briefly as the interface docs allow.
-- Implement `IsEmailConfigured()` and keep `CanSendRequiredEmail()` (obsolete, removed in Umbraco 19) delegating to it.
-
 ## Packaging
 
 ### Add NuGet package metadata

@@ -25,6 +25,11 @@ All Postmark setup lives in this section. The package does not read Umbraco's SM
 The **Postmark** health check in the backoffice (Settings > Health Check) validates these settings against the
 Postmark API and can send a test email.
 
+Before sending a password reset, Umbraco asks the package whether Postmark is available. The package checks that
+Postmark accepts the server token and that the message stream can send email. If not, the backoffice login screen
+says password reset is unavailable instead of attempting the send. The result is reused for 60 seconds, or 15
+seconds when Postmark is unavailable.
+
 ### Keep the server token out of source control
 `Postmark:ServerToken` is empty in `appsettings.json` on purpose. Supply the real value with `dotnet user-secrets`,
 the `Postmark__ServerToken` environment variable, or `appsettings.Local.json` (gitignored).

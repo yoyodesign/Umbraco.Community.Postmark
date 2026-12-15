@@ -375,11 +375,15 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 	[InlineData(" ", "noreply@example.com", false)]
 	[InlineData("token", "", false)]
 	[InlineData("token", " ", false)]
-	public void CanSendRequiredEmail_needs_server_token_and_From(string serverToken, string from, bool expected)
+	public void IsEmailConfigured_needs_server_token_and_From(string serverToken, string from, bool expected)
 	{
 		_settings.ServerToken = serverToken;
 		_settings.From = from;
 
+		Assert.Equal(expected, _sender.IsEmailConfigured());
+#pragma warning disable CS0618 // Still implemented for callers that haven't moved to IsEmailConfigured.
 		Assert.Equal(expected, _sender.CanSendRequiredEmail());
+#pragma warning restore CS0618
+		Assert.Empty(_api.Requests);
 	}
 }
