@@ -1,3 +1,5 @@
+using System.Net.Mail;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Postmark.Exceptions;
@@ -21,7 +23,7 @@ namespace Umbraco.Community.Postmark.Mail;
 /// and Umbraco's original From is moved to Reply-To.
 /// </para>
 /// </remarks>
-public class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> settingsMonitor, ILogger<PostmarkEmailSender> logger)
+public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> settingsMonitor, ILogger<PostmarkEmailSender> logger)
 	: IEmailSender
 {
 	private const string DefaultAttachmentContentType = "application/octet-stream";
@@ -71,21 +73,22 @@ public class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> settingsMonit
 				$"Cannot send {emailType} email: Postmark:From is not configured and the message has no From address.");
 		}
 
-		// Keep the sender Umbraco intended reachable when it was replaced by the verified Postmark sender.
-		string? replyTo = JoinAddresses(message.ReplyTo);
-		if (replyTo is null
-			&& string.IsNullOrWhiteSpace(message.From) == false
-			&& string.Equals(message.From.Trim(), from, StringComparison.OrdinalIgnoreCase) == false)
+		// Postmark rejects the whole email if any address is invalid, so drop invalid ones as Umbraco's SMTP sender does.
+		string? to = FormatAddresses(message.To, "To", emailType);
+		if (to is null)
 		{
-			replyTo = message.From.Trim();
+			throw new InvalidOperationException($"Cannot send {emailType} email: it has no valid To address.");
 		}
+
+		string? replyTo = FormatAddresses(message.ReplyTo, "Reply-To", emailType)
+			?? GetReplacedFrom(message.From, settings.From, emailType);
 
 		var postmarkMessage = new PostmarkMessage
 		{
 			From = from,
-			To = JoinAddresses(message.To),
-			Cc = JoinAddresses(message.Cc),
-			Bcc = JoinAddresses(message.Bcc),
+			To = to,
+			Cc = FormatAddresses(message.Cc, "Cc", emailType),
+			Bcc = FormatAddresses(message.Bcc, "Bcc", emailType),
 			ReplyTo = replyTo,
 			Subject = message.Subject,
 			MessageStream = settings.GetMessageStreamOrDefault(),
@@ -167,14 +170,95 @@ public class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> settingsMonit
 	/// </summary>
 	internal virtual PostmarkClient CreateClient(string serverToken) => new(serverToken);
 
-	private static string? JoinAddresses(IEnumerable<string?>? addresses)
+	/// <summary>
+	/// Umbraco's original From, formatted for Reply-To, when <c>Postmark:From</c> replaced it with a different
+	/// address. This keeps the sender Umbraco intended (e.g. the inviting user) reachable.
+	/// </summary>
+	private string? GetReplacedFrom(string? originalFrom, string postmarkFrom, string emailType)
 	{
-		if (addresses is null)
+		if (string.IsNullOrWhiteSpace(postmarkFrom) || string.IsNullOrWhiteSpace(originalFrom))
 		{
 			return null;
 		}
 
-		string joined = string.Join(",", addresses.Where(a => string.IsNullOrWhiteSpace(a) == false).Select(a => a!.Trim()));
-		return joined.Length == 0 ? null : joined;
+		if (MailAddress.TryCreate(originalFrom.Trim(), out MailAddress? original) == false)
+		{
+			logger.LogWarning(
+				"Not using From address {Address} as Reply-To on {EmailType} email because it is not a valid email address.",
+				originalFrom,
+				emailType);
+			return null;
+		}
+
+		string replacement = MailAddress.TryCreate(postmarkFrom.Trim(), out MailAddress? parsed)
+			? parsed.Address
+			: postmarkFrom.Trim();
+
+		return string.Equals(original.Address, replacement, StringComparison.OrdinalIgnoreCase)
+			? null
+			: Format(original);
+	}
+
+	/// <summary>
+	/// Parses each entry, which may hold one address or a comma-separated list, and joins the valid addresses in the
+	/// form Postmark expects. Blank entries are ignored and invalid ones are skipped with a warning.
+	/// </summary>
+	/// <returns>The joined addresses, or null when there are none.</returns>
+	private string? FormatAddresses(IEnumerable<string?>? entries, string field, string emailType)
+	{
+		if (entries is null)
+		{
+			return null;
+		}
+
+		var formatted = new List<string>();
+		foreach (string? entry in entries)
+		{
+			if (string.IsNullOrWhiteSpace(entry))
+			{
+				continue;
+			}
+
+			var addresses = new MailAddressCollection();
+			try
+			{
+				addresses.Add(entry.Trim());
+			}
+			catch (FormatException)
+			{
+				logger.LogWarning(
+					"Skipping {Field} address {Address} on {EmailType} email because it is not a valid email address.",
+					field,
+					entry,
+					emailType);
+				continue;
+			}
+
+			formatted.AddRange(addresses.Select(Format));
+		}
+
+		return formatted.Count == 0 ? null : string.Join(",", formatted);
+	}
+
+	/// <summary>A backslash escape (RFC 5322 quoted-pair), capturing the escaped character.</summary>
+	[GeneratedRegex(@"\\(.)")]
+	private static partial Regex QuotedPairPattern();
+
+	/// <summary>
+	/// Formats an address as <c>address</c>, or <c>"Display Name" &lt;address&gt;</c> with quotes and backslashes in
+	/// the display name escaped.
+	/// </summary>
+	private static string Format(MailAddress address)
+	{
+		if (string.IsNullOrWhiteSpace(address.DisplayName))
+		{
+			return address.Address;
+		}
+
+		// MailAddress strips the quotes around a quoted display name but keeps any escapes inside it, so undo those
+		// first to avoid escaping twice.
+		string displayName = QuotedPairPattern().Replace(address.DisplayName, "$1");
+		displayName = displayName.Replace("\\", "\\\\").Replace("\"", "\\\"");
+		return $"\"{displayName}\" <{address.Address}>";
 	}
 }

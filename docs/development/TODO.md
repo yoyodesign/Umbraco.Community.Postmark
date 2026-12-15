@@ -9,18 +9,6 @@ pin down the current behaviour described below; update them as each item is fixe
 
 ## Email sending
 
-### Validate and normalise recipient addresses
-Each non-blank To/Cc/Bcc/Reply-To entry is passed to Postmark as is. Umbraco's SMTP sender parses every address
-and silently drops invalid ones, failing only when no valid To address is left. With Postmark, one bad Cc or Bcc
-fails the whole email (Postmark error 300, "Invalid To/Cc/Bcc").
-
-- Parse each entry with `System.Net.Mail.MailAddress.TryCreate`, re-emit it as `address` or `"Display Name" <address>`
-  (escaping quotes in the display name), and skip invalid entries with a warning.
-- Apply the same parsing to the Reply-To built from Umbraco's original From when `Postmark:From` replaces it.
-- Throw only if To ends up empty.
-- Optionally enforce Postmark's limit of 50 recipients per message.
-- Update `Skips_blank_addresses_and_trims_the_rest` in `PostmarkEmailSenderTests`.
-
 ### Send attachments with their real content type
 Every attachment is sent as `application/octet-stream`. Umbraco's SMTP sender works out the type from the file
 name, so PDFs and images arrive with their proper types.
@@ -56,6 +44,11 @@ Needed before publishing as an Umbraco community package. The csproj has no lice
 package README or tags (such as `umbraco-marketplace`).
 
 ## Parked
+
+### Enforce Postmark's recipient limit
+Postmark accepts at most 50 recipients (To, Cc and Bcc together) per message and rejects the email otherwise.
+Checking this before sending would only replace Postmark's error with our own, so it isn't worth doing unless
+Umbraco starts sending to large recipient lists.
 
 ### Add a timeout to the Postmark call
 `SendMessageAsync` has no timeout or cancellation, so a slow Postmark API holds up the password-reset or user-invite

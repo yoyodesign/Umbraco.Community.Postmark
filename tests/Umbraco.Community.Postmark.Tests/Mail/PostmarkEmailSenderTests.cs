@@ -125,6 +125,42 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task Compares_From_addresses_ignoring_display_names()
+	{
+		await _sender.SendAsync(new EmailMessage("Site <noreply@example.com>", "to@example.com", "Subject", "Body", false), "Notification");
+
+		Assert.Null(Assert.Single(_api.Requests).Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Keeps_the_display_name_of_the_replaced_From()
+	{
+		await _sender.SendAsync(new EmailMessage("Jane Editor <editor@customer.com>", "to@example.com", "Invite", "Body", false), "UserInvite");
+
+		Assert.Equal("\"Jane Editor\" <editor@customer.com>", Assert.Single(_api.Requests).Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Does_not_use_an_invalid_replaced_From_as_ReplyTo()
+	{
+		await _sender.SendAsync(new EmailMessage("not an address", "to@example.com", "Subject", "Body", false), "Notification");
+
+		Assert.Null(Assert.Single(_api.Requests).Property("ReplyTo"));
+		Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("as Reply-To"));
+	}
+
+	[Fact]
+	public async Task Falls_back_to_the_replaced_From_when_every_ReplyTo_is_invalid()
+	{
+		var message = new EmailMessage(
+			"editor@customer.com", ["to@example.com"], null, null, ["not an address"], "Subject", "Body", false, null);
+
+		await _sender.SendAsync(message, "Notification");
+
+		Assert.Equal("editor@customer.com", Assert.Single(_api.Requests).Property("ReplyTo"));
+	}
+
+	[Fact]
 	public async Task Uses_message_From_when_Postmark_From_is_not_configured()
 	{
 		_settings.From = " ";
@@ -174,6 +210,61 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 		Assert.Equal("to@example.com", request.Property("To"));
 		Assert.Null(request.Property("Cc"));
 		Assert.Null(request.Property("Bcc"));
+		Assert.DoesNotContain(_logger.Entries, e => e.Level == LogLevel.Warning);
+	}
+
+	[Fact]
+	public async Task Skips_invalid_addresses_with_a_warning_and_sends_to_the_rest()
+	{
+		var message = new EmailMessage(
+			null,
+			["to@example.com", "not an address"],
+			["cc@example.com", "cc@@example.com"],
+			["missing-at.example.com"],
+			null, "Subject", "Body", false, null);
+
+		await _sender.SendAsync(message, "Notification");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("to@example.com", request.Property("To"));
+		Assert.Equal("cc@example.com", request.Property("Cc"));
+		Assert.Null(request.Property("Bcc"));
+		Assert.Equal(3, _logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.StartsWith("Skipping", StringComparison.Ordinal)));
+		Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("Bcc address missing-at.example.com"));
+	}
+
+	[Theory]
+	[InlineData("not an address")]
+	[InlineData(" ")]
+	public async Task Throws_without_sending_when_there_is_no_valid_To_address(string to)
+	{
+		var message = new EmailMessage(null, [to], ["cc@example.com"], null, null, "Subject", "Body", false, null);
+
+		InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _sender.SendAsync(message, "Notification"));
+
+		Assert.Contains("no valid To address", ex.Message);
+		Assert.Empty(_api.Requests);
+	}
+
+	[Theory]
+	[InlineData("jane@example.com", "jane@example.com")]
+	[InlineData("Jane Doe <jane@example.com>", "\"Jane Doe\" <jane@example.com>")]
+	[InlineData("\"Doe, Jane\" <jane@example.com>", "\"Doe, Jane\" <jane@example.com>")]
+	[InlineData("\"Jane \\\"JD\\\" Doe\" <jane@example.com>", "\"Jane \\\"JD\\\" Doe\" <jane@example.com>")]
+	[InlineData("<jane@example.com>", "jane@example.com")]
+	public async Task Normalises_addresses_and_display_names(string input, string expected)
+	{
+		await _sender.SendAsync(new EmailMessage(null, input, "Subject", "Body", false), "Notification");
+
+		Assert.Equal(expected, Assert.Single(_api.Requests).Property("To"));
+	}
+
+	[Fact]
+	public async Task Splits_a_comma_separated_list_in_one_entry()
+	{
+		await _sender.SendAsync(new EmailMessage(null, "a@example.com, B <b@example.com>", "Subject", "Body", false), "Notification");
+
+		Assert.Equal("a@example.com,\"B\" <b@example.com>", Assert.Single(_api.Requests).Property("To"));
 	}
 
 	[Fact]
@@ -208,10 +299,10 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 	[Fact]
 	public async Task Logs_and_rethrows_when_Postmark_rejects_the_email()
 	{
-		_api.Respond("POST", "/email", 422, new { ErrorCode = 300, Message = "Invalid 'To' address: 'not-an-address'." });
+		_api.Respond("POST", "/email", 422, new { ErrorCode = 300, Message = "Invalid 'To' address: 'to@example'." });
 
 		PostmarkValidationException ex = await Assert.ThrowsAsync<PostmarkValidationException>(
-			() => _sender.SendAsync(new EmailMessage(null, "not-an-address", "Subject", "Body", false), "Notification"));
+			() => _sender.SendAsync(new EmailMessage(null, "to@example", "Subject", "Body", false), "Notification"));
 
 		Assert.Equal(300, ex.Response.ErrorCode);
 		Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("300"));
