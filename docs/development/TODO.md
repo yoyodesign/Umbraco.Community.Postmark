@@ -50,6 +50,11 @@ The sender only reads `Postmark:From`. Umbraco's SMTP sender also uses `Umbraco:
 
 ## Configuration
 
+### Switching back to SMTP
+Set `Postmark:Enabled` to `false` (default `true`) and restart the site: Postmark no longer replaces Umbraco's
+email sender, so the SMTP settings under `Umbraco:CMS:Global:Smtp` are used. To drop Postmark for good, uninstall
+the package instead.
+
 ### Configure the Imaging secret outside Development
 `Umbraco:CMS:Imaging:HMACSecretKey` is kept in user-secrets, which ASP.NET Core only loads in the Development
 environment. Every other environment needs its own key from environment configuration

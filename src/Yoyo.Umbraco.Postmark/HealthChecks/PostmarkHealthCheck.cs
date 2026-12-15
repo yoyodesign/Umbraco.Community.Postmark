@@ -66,6 +66,11 @@ public class PostmarkHealthCheck : HealthCheck
 	public override async Task<IEnumerable<HealthCheckStatus>> GetStatusAsync()
 	{
 		PostmarkSettings settings = _settings.CurrentValue;
+		if (settings.Enabled == false)
+		{
+			return [CheckDisabled()];
+		}
+
 		string streamId = settings.GetMessageStreamOrDefault();
 		bool hasToken = string.IsNullOrWhiteSpace(settings.ServerToken) == false;
 
@@ -98,13 +103,27 @@ public class PostmarkHealthCheck : HealthCheck
 			_ => Status(StatusResultType.Error, $"Unknown action '{action.Alias}'."),
 		};
 
+	/// <summary>
+	/// The only row shown while <c>Postmark:Enabled</c> is <c>false</c>: the other settings aren't used then.
+	/// </summary>
+	private HealthCheckStatus CheckDisabled()
+		=> _emailSender is PostmarkEmailSender
+			? Status(
+				StatusResultType.Warning,
+				"Postmark:Enabled is false, but Umbraco is still sending email through Postmark. " +
+				"The setting is read at startup, so restart the site to switch back to Umbraco's own email sender.")
+			: Status(
+				StatusResultType.Info,
+				$"Postmark is disabled by Postmark:Enabled, so Umbraco is sending email through {_emailSender.GetType().FullName} " +
+				"using its own settings, such as Umbraco:CMS:Global:Smtp.");
+
 	private HealthCheckStatus CheckEmailSender()
 		=> _emailSender is PostmarkEmailSender
 			? Status(StatusResultType.Success, "Umbraco is sending email through Postmark.")
 			: Status(
 				StatusResultType.Error,
 				$"Umbraco is not sending email through Postmark. The active IEmailSender is {_emailSender.GetType().FullName}, " +
-				"so another package or composer has replaced it.");
+				"so another package or composer has replaced it. If Postmark:Enabled was just changed to true, restart the site.");
 
 	private static HealthCheckStatus CheckServerTokenConfigured(PostmarkSettings settings)
 		=> string.IsNullOrWhiteSpace(settings.ServerToken)

@@ -13,6 +13,13 @@ public class PostmarkSettings
 	public const string DefaultMessageStream = "outbound";
 
 	/// <summary>
+	/// Whether Postmark replaces Umbraco's own email sender. Set to <c>false</c> to go back to Umbraco's SMTP
+	/// sender (configured under <c>Umbraco:CMS:Global:Smtp</c>) without uninstalling the package.
+	/// Read once at startup, so changing it needs an app restart.
+	/// </summary>
+	public bool Enabled { get; set; } = true;
+
+	/// <summary>
 	/// The Postmark Server API token. Email is not sent while this is empty.
 	/// </summary>
 	public string ServerToken { get; set; } = string.Empty;
