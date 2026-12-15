@@ -8,15 +8,15 @@ Tests live in [`tests/Umbraco.Community.Postmark.Tests`](../../tests/Umbraco.Com
 
 ## Email sending
 
-### Don't reveal which accounts exist through password-reset failures
-A password-reset email is only sent for existing users. If Postmark rejects it (for example 406 inactive recipient
-or 412 account pending approval), the request returns a 500, while an unknown email address returns success.
-That difference lets someone check which addresses have accounts. Umbraco's SMTP sender behaves the same way, but
-Postmark rejects far more often in normal use.
+### Report Postmark availability with `IsEmailAvailableAsync`
+Umbraco 17.9 added `IEmailSender.IsEmailConfigured()` and `IsEmailAvailableAsync()`. Before looking up the user,
+password reset calls `IsEmailAvailableAsync`, and when it returns false the login screen shows a "password reset
+unavailable" message instead of attempting a send. The default implementations just call `CanSendRequiredEmail()`,
+so a bad token or archived stream is only discovered when a send fails.
 
-- First confirm the 500-versus-success difference against a running site.
-- For `emailType == Constants.Web.EmailTypes.PasswordReset`, log the failure and return without rethrowing.
-- Keep throwing for user invites, so the backoffice shows the error.
+- Implement `IsEmailAvailableAsync` with the same `GET /message-streams/{id}` lookup the health check uses, cached
+  briefly as the interface docs allow.
+- Implement `IsEmailConfigured()` and keep `CanSendRequiredEmail()` (obsolete, removed in Umbraco 19) delegating to it.
 
 ## Packaging
 

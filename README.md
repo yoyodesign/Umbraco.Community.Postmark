@@ -3,6 +3,11 @@
 Sends Umbraco's emails (password resets, user invites, notifications) through the
 [Postmark](https://postmarkapp.com) API instead of SMTP.
 
+## Requirements
+
+Umbraco 17.9.0 or later (below 18). Earlier 17.x versions are not supported: before 17.9, a failed password-reset
+email returned an error instead of the usual success response, revealing which addresses have backoffice accounts.
+
 ## Configuration
 
 Settings live in the `Postmark` section of `appsettings.json`:
