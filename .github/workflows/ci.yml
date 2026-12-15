@@ -1,0 +1,32 @@
+# Checks every pull request and every push to main. Publishing is release.yml, from a v<version> tag.
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Installs the SDK global.json asks for.
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      # The whole solution, sample site included, so a change that breaks a site using the package fails here.
+      - name: Build
+        run: dotnet build Umbraco.Community.Postmark.slnx -c Release
+
+      - name: Test
+        run: dotnet test Umbraco.Community.Postmark.slnx -c Release --no-build
+
+      - name: Pack
+        run: dotnet pack src/Umbraco.Community.Postmark -c Release --no-build

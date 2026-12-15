@@ -1,0 +1,72 @@
+# Publishes Umbraco.Community.Postmark to nuget.org from a v<version> tag (v17.0.0, or v17.1.0-beta.1 for a
+# prerelease). The version comes only from the tag. Logs in with nuget.org Trusted Publishing, so no API key is
+# stored. See "Publishing a new version" in the README.
+name: Release
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish Umbraco.Community.Postmark
+    runs-on: ubuntu-latest
+    # nuget.org's Trusted Publishing policy only accepts runs in this environment.
+    environment: nuget
+    permissions:
+      contents: write   # create the GitHub release
+      id-token: write   # GitHub OIDC token for NuGet Trusted Publishing
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Read version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, which isn't a version tag like v17.0.0 or v17.1.0-beta.1."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # Build with the tag's version too, so the DLL carries it, not just the package.
+      - name: Build
+        run: dotnet build Umbraco.Community.Postmark.slnx -c Release -p:Version=${{ steps.version.outputs.version }}
+
+      - name: Test
+        run: dotnet test Umbraco.Community.Postmark.slnx -c Release --no-build
+
+      - name: Pack
+        run: dotnet pack src/Umbraco.Community.Postmark -c Release --no-build -p:Version=${{ steps.version.outputs.version }}
+
+      # Exchanges the GitHub OIDC token for a nuget.org API key that lasts an hour.
+      - name: NuGet login
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      # Pushes the .snupkg next to it as well. Skips a version nuget.org already has, so a failed run can be rerun.
+      - name: Push to nuget.org
+        run: >-
+          dotnet nuget push "artifacts/package/release/Umbraco.Community.Postmark.${{ steps.version.outputs.version }}.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key ${{ steps.login.outputs.NUGET_API_KEY }}
+          --skip-duplicate
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          PRERELEASE=""
+          if [[ "$VERSION" == *-* ]]; then PRERELEASE="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" artifacts/package/release/Umbraco.Community.Postmark.$VERSION.*nupkg \
+            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag $PRERELEASE

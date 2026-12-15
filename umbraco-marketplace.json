@@ -1,0 +1,15 @@
+{
+  "$schema": "https://marketplace.umbraco.com/umbraco-marketplace-schema.json",
+  "Category": "Developer Tools",
+  "PackageType": "Integration",
+  "LicenseTypes": [ "Free" ],
+  "Tags": [ "email", "postmark", "transactional email", "smtp" ],
+  "AuthorDetails": {
+    "Name": "Yoyo",
+    "Url": "https://www.yoyodesign.com",
+    "ImageUrl": "https://github.com/yoyodesign.png",
+    "SyncContributorsFromRepository": true
+  },
+  "DocumentationUrl": "https://github.com/yoyodesign/Umbraco.Community.Postmark/blob/main/src/Umbraco.Community.Postmark/PACKAGE.md",
+  "IssueTrackerUrl": "https://github.com/yoyodesign/Umbraco.Community.Postmark/issues"
+}

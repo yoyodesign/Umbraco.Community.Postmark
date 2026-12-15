@@ -8,9 +8,9 @@ Tests live in [`tests/Umbraco.Community.Postmark.Tests`](../../tests/Umbraco.Com
 
 ## Packaging
 
-### Add NuGet package metadata
-Needed before publishing as an Umbraco community package. The csproj has no license, repository URL, icon,
-package README or tags (such as `umbraco-marketplace`).
+### Add a package icon
+The package has no icon, so NuGet and the Umbraco Marketplace show their defaults. Add a square PNG (128x128 or
+larger) to the package project and set `PackageIcon` in the csproj.
 
 ## Parked
 
