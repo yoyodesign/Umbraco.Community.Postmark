@@ -18,14 +18,6 @@ Postmark rejects far more often in normal use.
 - For `emailType == Constants.Web.EmailTypes.PasswordReset`, log the failure and return without rethrowing.
 - Keep throwing for user invites, so the backoffice shows the error.
 
-### Fall back to Umbraco's own From setting
-The sender only reads `Postmark:From`. Umbraco's SMTP sender also uses `Umbraco:CMS:Global:Smtp:From`.
-
-- Inject `IOptionsMonitor<GlobalSettings>` and fall back to `Smtp.From` when `Postmark:From` is empty
-  (including in `CanSendRequiredEmail()`).
-- Update the health check's `CheckFrom` and the `PostmarkSettings.From` doc comment, which both say email isn't
-  sent without `Postmark:From`.
-
 ## Packaging
 
 ### Add NuGet package metadata

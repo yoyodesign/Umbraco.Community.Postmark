@@ -14,6 +14,9 @@ Settings live in the `Postmark` section of `appsettings.json`:
 | `From` | empty | A verified Postmark sender, used as the From address on every email. Umbraco's own From is moved to Reply-To. |
 | `MessageStream` | empty | The message stream ID. Falls back to `outbound`, Postmark's default transactional stream. |
 
+All Postmark setup lives in this section. The package does not read Umbraco's SMTP settings, so
+`Umbraco:CMS:Global:Smtp:From` is not used as a fallback for `From`.
+
 The **Postmark** health check in the backoffice (Settings > Health Check) validates these settings against the
 Postmark API and can send a test email.
 
