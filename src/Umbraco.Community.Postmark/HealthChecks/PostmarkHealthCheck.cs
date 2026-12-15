@@ -289,7 +289,7 @@ public class PostmarkHealthCheck(
 	{
 		try
 		{
-			PostmarkMessageStream stream = await new PostmarkClient(serverToken)
+			PostmarkMessageStream stream = await CreateClient(serverToken)
 				.GetMessageStream(streamId)
 				.WaitAsync(RequestTimeout);
 
@@ -313,6 +313,11 @@ public class PostmarkHealthCheck(
 			return new StreamLookup(null, null, null, ex);
 		}
 	}
+
+	/// <summary>
+	/// Creates the Postmark API client for a server token. Tests override this to point at a fake Postmark API.
+	/// </summary>
+	internal virtual PostmarkClient CreateClient(string serverToken) => new(serverToken);
 
 	/// <summary>
 	/// Masks every letter and digit except the last four, keeping separators so the token's shape stays recognisable.

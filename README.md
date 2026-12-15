@@ -1,0 +1,40 @@
+# Umbraco.Community.Postmark
+
+Sends Umbraco's emails (password resets, user invites, notifications) through the
+[Postmark](https://postmarkapp.com) API instead of SMTP.
+
+## Configuration
+
+Settings live in the `Postmark` section of `appsettings.json`:
+
+| Setting | Default | Description |
+|---|---|---|
+| `Enabled` | `true` | Whether Postmark replaces Umbraco's email sender. Read at startup. |
+| `ServerToken` | empty | The Postmark Server API token. No email is sent while this is empty. |
+| `From` | empty | A verified Postmark sender, used as the From address on every email. Umbraco's own From is moved to Reply-To. |
+| `MessageStream` | empty | The message stream ID. Falls back to `outbound`, Postmark's default transactional stream. |
+
+The **Postmark** health check in the backoffice (Settings > Health Check) validates these settings against the
+Postmark API and can send a test email.
+
+### Keep the server token out of source control
+`Postmark:ServerToken` is empty in `appsettings.json` on purpose. Supply the real value with `dotnet user-secrets`,
+the `Postmark__ServerToken` environment variable, or `appsettings.Local.json` (gitignored).
+
+### Switching back to SMTP
+Set `Postmark:Enabled` to `false` and restart the site: Postmark no longer replaces Umbraco's email sender, so the
+SMTP settings under `Umbraco:CMS:Global:Smtp` are used. To drop Postmark for good, uninstall the package instead.
+
+## Development
+
+The sample site is `src/Umbraco.Community.Postmark.Website`. Run the tests with:
+
+```
+dotnet test Umbraco.Community.Postmark.slnx
+```
+
+### Configure the Imaging secret outside Development
+The sample site keeps `Umbraco:CMS:Imaging:HMACSecretKey` in user-secrets, which ASP.NET Core only loads in the
+Development environment. Every other environment needs its own key from environment configuration
+(e.g. `Umbraco__CMS__Imaging__HMACSecretKey`). If no key is configured, Umbraco generates one at startup and
+writes it into `appsettings.json`, so check that file is not modified on deployed servers.

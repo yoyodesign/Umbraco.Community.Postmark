@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/Umbraco.Community.Postmark.Tests/Umbraco.Community.Postmark.Tests.csproj" />
+  </Folder>
   <Project Path="src/Umbraco.Community.Postmark.Website/Umbraco.Community.Postmark.Website.csproj" />
   <Project Path="src/Umbraco.Community.Postmark/Umbraco.Community.Postmark.csproj" />
 </Solution>

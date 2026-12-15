@@ -1,0 +1,247 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using PostmarkDotNet.Exceptions;
+using Umbraco.Cms.Core.Models.Email;
+using Umbraco.Community.Postmark.Configuration;
+using Umbraco.Community.Postmark.Mail;
+using Umbraco.Community.Postmark.Tests.Infrastructure;
+
+namespace Umbraco.Community.Postmark.Tests.Mail;
+
+public sealed class PostmarkEmailSenderTests : IAsyncLifetime
+{
+	private const string ServerToken = "11111111-2222-3333-4444-555555555555";
+	private const string VerifiedFrom = "noreply@example.com";
+
+	private readonly PostmarkSettings _settings = new() { ServerToken = ServerToken, From = VerifiedFrom };
+	private readonly ListLogger<PostmarkEmailSender> _logger = new();
+	private FakePostmarkApi _api = null!;
+	private PostmarkEmailSender _sender = null!;
+
+	public async ValueTask InitializeAsync()
+	{
+		_api = await FakePostmarkApi.StartAsync();
+		_sender = new TestPostmarkEmailSender(new TestOptionsMonitor<PostmarkSettings>(_settings), _logger, _api.BaseUri);
+	}
+
+	public ValueTask DisposeAsync() => _api.DisposeAsync();
+
+	[Fact]
+	public async Task Sends_message_fields_to_Postmark()
+	{
+		var message = new EmailMessage(
+			from: null,
+			to: ["to1@example.com", "to2@example.com"],
+			cc: ["cc@example.com"],
+			bcc: ["bcc@example.com"],
+			replyTo: null,
+			subject: "Reset your password",
+			body: "<p>Hello</p>",
+			isBodyHtml: true,
+			attachments: null);
+
+		await _sender.SendAsync(message, "PasswordReset");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("POST", request.Method);
+		Assert.Equal("/email", request.Path);
+		Assert.Equal(ServerToken, request.Headers["X-Postmark-Server-Token"]);
+		Assert.Equal(VerifiedFrom, request.Property("From"));
+		Assert.Equal("to1@example.com,to2@example.com", request.Property("To"));
+		Assert.Equal("cc@example.com", request.Property("Cc"));
+		Assert.Equal("bcc@example.com", request.Property("Bcc"));
+		Assert.Equal("Reset your password", request.Property("Subject"));
+		Assert.Equal("<p>Hello</p>", request.Property("HtmlBody"));
+		Assert.Null(request.Property("TextBody"));
+		Assert.Equal("PasswordReset", request.Property("Tag"));
+		Assert.Equal(PostmarkSettings.DefaultMessageStream, request.Property("MessageStream"));
+	}
+
+	[Fact]
+	public async Task Sends_plain_text_body_as_TextBody()
+	{
+		await _sender.SendAsync(new EmailMessage(null, "to@example.com", "Subject", "Plain text", isBodyHtml: false), "Notification");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("Plain text", request.Property("TextBody"));
+		Assert.Null(request.Property("HtmlBody"));
+	}
+
+	[Fact]
+	public async Task Logs_the_Postmark_message_id_on_success()
+	{
+		await _sender.SendAsync(new EmailMessage(null, "to@example.com", "Subject", "Body", false), "Notification");
+
+		Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Information && e.Message.Contains("b7bc2f4a-e38e-4336-af7d-e6c392c2f817"));
+	}
+
+	[Fact]
+	public async Task Uses_the_configured_message_stream()
+	{
+		_settings.MessageStream = "  umbraco  ";
+
+		await _sender.SendAsync(new EmailMessage(null, "to@example.com", "Subject", "Body", false), "Notification");
+
+		Assert.Equal("umbraco", Assert.Single(_api.Requests).Property("MessageStream"));
+	}
+
+	[Fact]
+	public async Task Leaves_Tag_empty_when_email_type_is_blank()
+	{
+		await _sender.SendAsync(new EmailMessage(null, "to@example.com", "Subject", "Body", false), "  ");
+
+		Assert.Null(Assert.Single(_api.Requests).Property("Tag"));
+	}
+
+	[Fact]
+	public async Task Replaces_From_with_Postmark_From_and_moves_original_to_ReplyTo()
+	{
+		await _sender.SendAsync(new EmailMessage("editor@customer.com", "to@example.com", "Invite", "Body", false), "UserInvite");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal(VerifiedFrom, request.Property("From"));
+		Assert.Equal("editor@customer.com", request.Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Keeps_explicit_ReplyTo_when_From_is_replaced()
+	{
+		var message = new EmailMessage(
+			"editor@customer.com", ["to@example.com"], null, null, ["support@customer.com", " ", "help@customer.com"],
+			"Subject", "Body", false, null);
+
+		await _sender.SendAsync(message, "Notification");
+
+		Assert.Equal("support@customer.com,help@customer.com", Assert.Single(_api.Requests).Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Does_not_set_ReplyTo_when_original_From_matches_Postmark_From()
+	{
+		await _sender.SendAsync(new EmailMessage(" NoReply@Example.com ", "to@example.com", "Subject", "Body", false), "Notification");
+
+		Assert.Null(Assert.Single(_api.Requests).Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Uses_message_From_when_Postmark_From_is_not_configured()
+	{
+		_settings.From = " ";
+
+		await _sender.SendAsync(new EmailMessage("site@example.com", "to@example.com", "Subject", "Body", false), "Notification");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("site@example.com", request.Property("From"));
+		Assert.Null(request.Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Throws_without_sending_when_there_is_no_From_address()
+	{
+		_settings.From = "";
+
+		await Assert.ThrowsAsync<InvalidOperationException>(
+			() => _sender.SendAsync(new EmailMessage(null, "to@example.com", "Subject", "Body", false), "Notification"));
+
+		Assert.Empty(_api.Requests);
+	}
+
+	[Fact]
+	public async Task Logs_a_warning_and_sends_nothing_when_server_token_is_missing()
+	{
+		_settings.ServerToken = "";
+
+		await _sender.SendAsync(new EmailMessage(null, "to@example.com", "Subject", "Body", false), "Notification");
+
+		Assert.Empty(_api.Requests);
+		Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("ServerToken"));
+	}
+
+	[Fact]
+	public async Task Throws_on_null_message()
+		=> await Assert.ThrowsAsync<ArgumentNullException>(() => _sender.SendAsync(null!, "Notification"));
+
+	[Fact]
+	public async Task Skips_blank_addresses_and_trims_the_rest()
+	{
+		var message = new EmailMessage(
+			null, [" to@example.com ", "", null, "  "], [" ", ""], null, null, "Subject", "Body", false, null);
+
+		await _sender.SendAsync(message, "Notification");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("to@example.com", request.Property("To"));
+		Assert.Null(request.Property("Cc"));
+		Assert.Null(request.Property("Bcc"));
+	}
+
+	[Fact]
+	public async Task Sends_attachments_as_base64()
+	{
+		byte[] content = Encoding.UTF8.GetBytes("PDF content");
+		var message = new EmailMessage(
+			null, ["to@example.com"], null, null, null, "Subject", "Body", false,
+			[new EmailMessageAttachment(new MemoryStream(content), "report.pdf")]);
+
+		await _sender.SendAsync(message, "Notification");
+
+		JsonElement attachment = Assert.Single(Assert.Single(_api.Requests).Json.GetProperty("Attachments").EnumerateArray());
+		Assert.Equal("report.pdf", attachment.GetProperty("Name").GetString());
+		Assert.Equal(content, Convert.FromBase64String(attachment.GetProperty("Content").GetString()!));
+		// Every attachment is currently sent as octet-stream; see docs/development/TODO.md.
+		Assert.Equal("application/octet-stream", attachment.GetProperty("ContentType").GetString());
+	}
+
+	[Fact]
+	public async Task Uses_the_new_server_token_after_settings_change()
+	{
+		var message = new EmailMessage(null, "to@example.com", "Subject", "Body", false);
+		await _sender.SendAsync(message, "Notification");
+
+		_settings.ServerToken = "new-token";
+		await _sender.SendAsync(message, "Notification");
+
+		Assert.Equal([ServerToken, "new-token"], _api.Requests.Select(r => r.Headers["X-Postmark-Server-Token"]));
+	}
+
+	[Fact]
+	public async Task Logs_and_rethrows_when_Postmark_rejects_the_email()
+	{
+		_api.Respond("POST", "/email", 422, new { ErrorCode = 300, Message = "Invalid 'To' address: 'not-an-address'." });
+
+		PostmarkValidationException ex = await Assert.ThrowsAsync<PostmarkValidationException>(
+			() => _sender.SendAsync(new EmailMessage(null, "not-an-address", "Subject", "Body", false), "Notification"));
+
+		Assert.Equal(300, ex.Response.ErrorCode);
+		Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("300"));
+	}
+
+	[Fact]
+	public async Task Logs_and_rethrows_when_Postmark_cannot_be_reached()
+	{
+		string unreachable = _api.BaseUri;
+		await _api.DisposeAsync();
+		_api = await FakePostmarkApi.StartAsync(); // So DisposeAsync still has something to stop.
+		var sender = new TestPostmarkEmailSender(new TestOptionsMonitor<PostmarkSettings>(_settings), _logger, unreachable);
+
+		await Assert.ThrowsAnyAsync<Exception>(
+			() => sender.SendAsync(new EmailMessage(null, "to@example.com", "Subject", "Body", false), "Notification"));
+
+		Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("Failed to reach Postmark"));
+	}
+
+	[Theory]
+	[InlineData("token", "noreply@example.com", true)]
+	[InlineData("", "noreply@example.com", false)]
+	[InlineData(" ", "noreply@example.com", false)]
+	[InlineData("token", "", false)]
+	[InlineData("token", " ", false)]
+	public void CanSendRequiredEmail_needs_server_token_and_From(string serverToken, string from, bool expected)
+	{
+		_settings.ServerToken = serverToken;
+		_settings.From = from;
+
+		Assert.Equal(expected, _sender.CanSendRequiredEmail());
+	}
+}

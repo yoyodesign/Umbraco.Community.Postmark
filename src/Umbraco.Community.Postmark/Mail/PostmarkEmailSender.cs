@@ -154,13 +154,18 @@ public class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> settingsMonit
 		{
 			if (_client is null || _clientToken != serverToken)
 			{
-				_client = new PostmarkClient(serverToken);
+				_client = CreateClient(serverToken);
 				_clientToken = serverToken;
 			}
 
 			return _client;
 		}
 	}
+
+	/// <summary>
+	/// Creates the Postmark API client for a server token. Tests override this to point at a fake Postmark API.
+	/// </summary>
+	internal virtual PostmarkClient CreateClient(string serverToken) => new(serverToken);
 
 	private static string? JoinAddresses(IEnumerable<string?>? addresses)
 	{

@@ -18,4 +18,8 @@
 		<PackageReference Include="Postmark" />
 	</ItemGroup>
 
+	<ItemGroup>
+		<InternalsVisibleTo Include="Umbraco.Community.Postmark.Tests" />
+	</ItemGroup>
+
 </Project>
