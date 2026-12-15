@@ -8,10 +8,10 @@ using PostmarkDotNet.Exceptions;
 using Umbraco.Cms.Core.HealthChecks;
 using Umbraco.Cms.Core.Mail;
 using Umbraco.Cms.Core.Models.Email;
-using Yoyo.Umbraco.Postmark.Configuration;
-using Yoyo.Umbraco.Postmark.Mail;
+using Umbraco.Community.Postmark.Configuration;
+using Umbraco.Community.Postmark.Mail;
 
-namespace Yoyo.Umbraco.Postmark.HealthChecks;
+namespace Umbraco.Community.Postmark.HealthChecks;
 
 /// <summary>
 /// Checks the Postmark configuration and, when a server token is set, calls the Postmark API to confirm

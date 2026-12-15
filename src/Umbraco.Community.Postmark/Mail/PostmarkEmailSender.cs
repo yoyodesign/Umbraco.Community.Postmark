@@ -5,9 +5,9 @@ using PostmarkDotNet;
 using PostmarkDotNet.Exceptions;
 using Umbraco.Cms.Core.Mail;
 using Umbraco.Cms.Core.Models.Email;
-using Yoyo.Umbraco.Postmark.Configuration;
+using Umbraco.Community.Postmark.Configuration;
 
-namespace Yoyo.Umbraco.Postmark.Mail;
+namespace Umbraco.Community.Postmark.Mail;
 
 /// <summary>
 /// An <see cref="IEmailSender"/> that sends Umbraco's emails through the Postmark API.

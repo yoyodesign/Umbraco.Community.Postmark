@@ -6,9 +6,9 @@
 	</PropertyGroup>
 
 	<PropertyGroup>
-		<PackageId>Yoyo.Umbraco.Postmark</PackageId>
-		<Product>Yoyo.Umbraco.Postmark</Product>
-		<Title>Yoyo.Umbraco.Postmark</Title>
+		<PackageId>Umbraco.Community.Postmark</PackageId>
+		<Product>Umbraco.Community.Postmark</Product>
+		<Title>Umbraco.Community.Postmark</Title>
 		<Description>Sends Umbraco emails through the Postmark API.</Description>
 	</PropertyGroup>
 

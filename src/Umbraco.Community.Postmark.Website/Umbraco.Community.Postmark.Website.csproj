@@ -47,7 +47,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Yoyo.Umbraco.Postmark\Yoyo.Umbraco.Postmark.csproj" />
+    <ProjectReference Include="..\Umbraco.Community.Postmark\Umbraco.Community.Postmark.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

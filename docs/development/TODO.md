@@ -1,7 +1,7 @@
 # TODO
 
 Open items from the code review of the Postmark email sender
-([`PostmarkEmailSender.cs`](../../src/Yoyo.Umbraco.Postmark/Mail/PostmarkEmailSender.cs)).
+([`PostmarkEmailSender.cs`](../../src/Umbraco.Community.Postmark/Mail/PostmarkEmailSender.cs)).
 None of these block basic sending; they cover edge cases where it behaves worse than Umbraco's built-in SMTP sender.
 
 ## Email sending

@@ -4,10 +4,10 @@ using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Mail;
 using Umbraco.Extensions;
-using Yoyo.Umbraco.Postmark.Configuration;
-using Yoyo.Umbraco.Postmark.Mail;
+using Umbraco.Community.Postmark.Configuration;
+using Umbraco.Community.Postmark.Mail;
 
-namespace Yoyo.Umbraco.Postmark.Composers;
+namespace Umbraco.Community.Postmark.Composers;
 
 /// <summary>
 /// Binds <see cref="PostmarkSettings"/> and, unless <see cref="PostmarkSettings.Enabled"/> is <c>false</c>,

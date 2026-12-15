@@ -3,7 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
     <!--
-      Default must match UmbracoAppLocalIcuVersion in Yoyo.Umbraco.Postmark.Website.csproj. Defined here too because this file
+      Default must match UmbracoAppLocalIcuVersion in Umbraco.Community.Postmark.Website.csproj. Defined here too because this file
       is imported before the main project's own PropertyGroup runs, so under CPM the PackageVersion below needs
       its own fallback to stay in sync with the RuntimeHostConfigurationOption value set from the same property.
     -->

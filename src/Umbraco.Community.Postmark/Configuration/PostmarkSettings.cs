@@ -1,4 +1,4 @@
-namespace Yoyo.Umbraco.Postmark.Configuration;
+namespace Umbraco.Community.Postmark.Configuration;
 
 /// <summary>
 /// Settings bound from the <c>Postmark</c> section of appsettings.json.
