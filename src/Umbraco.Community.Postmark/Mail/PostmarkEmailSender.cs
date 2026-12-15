@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Postmark.Exceptions;
@@ -27,6 +28,8 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 	: IEmailSender
 {
 	private const string DefaultAttachmentContentType = "application/octet-stream";
+
+	private static readonly FileExtensionContentTypeProvider ContentTypeProvider = new();
 
 	private readonly Lock _clientLock = new();
 	private PostmarkClient? _client;
@@ -108,7 +111,22 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 		{
 			foreach (EmailMessageAttachment attachment in message.Attachments)
 			{
-				postmarkMessage.AddAttachment(attachment.Stream, attachment.FileName, DefaultAttachmentContentType, null);
+				if (attachment.Stream is null)
+				{
+					logger.LogWarning(
+						"Skipping attachment {FileName} on {EmailType} email because it has no content stream.",
+						attachment.FileName,
+						emailType);
+					continue;
+				}
+
+				// Send the whole attachment even if the caller left the stream positioned after writing to it.
+				if (attachment.Stream.CanSeek && attachment.Stream.Position != 0)
+				{
+					attachment.Stream.Position = 0;
+				}
+
+				postmarkMessage.AddAttachment(attachment.Stream, attachment.FileName, GetContentType(attachment.FileName), null);
 			}
 		}
 
@@ -169,6 +187,16 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 	/// Creates the Postmark API client for a server token. Tests override this to point at a fake Postmark API.
 	/// </summary>
 	internal virtual PostmarkClient CreateClient(string serverToken) => new(serverToken);
+
+	/// <summary>
+	/// The content type for an attachment, worked out from its file extension as Umbraco's SMTP sender does,
+	/// or <c>application/octet-stream</c> when the extension is missing or unknown.
+	/// </summary>
+	private static string GetContentType(string? fileName)
+		=> string.IsNullOrWhiteSpace(fileName) == false
+			&& ContentTypeProvider.TryGetContentType(fileName, out string? contentType)
+				? contentType
+				: DefaultAttachmentContentType;
 
 	/// <summary>
 	/// Umbraco's original From, formatted for Reply-To, when <c>Postmark:From</c> replaced it with a different

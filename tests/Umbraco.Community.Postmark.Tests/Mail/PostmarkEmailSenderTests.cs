@@ -280,9 +280,56 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 		JsonElement attachment = Assert.Single(Assert.Single(_api.Requests).Json.GetProperty("Attachments").EnumerateArray());
 		Assert.Equal("report.pdf", attachment.GetProperty("Name").GetString());
 		Assert.Equal(content, Convert.FromBase64String(attachment.GetProperty("Content").GetString()!));
-		// Every attachment is currently sent as octet-stream; see docs/development/TODO.md.
-		Assert.Equal("application/octet-stream", attachment.GetProperty("ContentType").GetString());
+		Assert.Equal("application/pdf", attachment.GetProperty("ContentType").GetString());
 	}
+
+	[Theory]
+	[InlineData("report.pdf", "application/pdf")]
+	[InlineData("photo.JPG", "image/jpeg")]
+	[InlineData("logo.png", "image/png")]
+	[InlineData("notes.txt", "text/plain")]
+	[InlineData("data.csv", "text/csv")]
+	[InlineData("letter.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")]
+	[InlineData("archive.unknownext", "application/octet-stream")]
+	[InlineData("README", "application/octet-stream")]
+	[InlineData("", "application/octet-stream")]
+	public async Task Sends_attachments_with_the_content_type_for_their_extension(string fileName, string expected)
+	{
+		await SendWithAttachmentsAsync(new EmailMessageAttachment(new MemoryStream([1, 2, 3]), fileName));
+
+		JsonElement attachment = Assert.Single(Assert.Single(_api.Requests).Json.GetProperty("Attachments").EnumerateArray());
+		Assert.Equal(expected, attachment.GetProperty("ContentType").GetString());
+	}
+
+	[Fact]
+	public async Task Skips_attachments_without_a_stream_with_a_warning()
+	{
+		await SendWithAttachmentsAsync(
+			new EmailMessageAttachment(null!, "missing.pdf"),
+			new EmailMessageAttachment(new MemoryStream([1, 2, 3]), "present.pdf"));
+
+		JsonElement attachment = Assert.Single(Assert.Single(_api.Requests).Json.GetProperty("Attachments").EnumerateArray());
+		Assert.Equal("present.pdf", attachment.GetProperty("Name").GetString());
+		Assert.Contains(_logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("missing.pdf"));
+	}
+
+	[Fact]
+	public async Task Sends_the_whole_attachment_when_the_stream_is_not_at_the_start()
+	{
+		byte[] content = Encoding.UTF8.GetBytes("Whole file");
+		var stream = new MemoryStream();
+		stream.Write(content); // Left positioned at the end, as after writing.
+
+		await SendWithAttachmentsAsync(new EmailMessageAttachment(stream, "file.txt"));
+
+		JsonElement attachment = Assert.Single(Assert.Single(_api.Requests).Json.GetProperty("Attachments").EnumerateArray());
+		Assert.Equal(content, Convert.FromBase64String(attachment.GetProperty("Content").GetString()!));
+	}
+
+	private Task SendWithAttachmentsAsync(params EmailMessageAttachment[] attachments)
+		=> _sender.SendAsync(
+			new EmailMessage(null, ["to@example.com"], null, null, null, "Subject", "Body", false, attachments),
+			"Notification");
 
 	[Fact]
 	public async Task Uses_the_new_server_token_after_settings_change()

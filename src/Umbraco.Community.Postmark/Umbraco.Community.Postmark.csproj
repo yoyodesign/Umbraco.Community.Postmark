@@ -12,6 +12,11 @@
 		<Description>Sends Umbraco emails through the Postmark API.</Description>
 	</PropertyGroup>
 
+	<ItemGroup>
+		<!-- FileExtensionContentTypeProvider, for attachment content types. Umbraco sites always run on ASP.NET Core. -->
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	</ItemGroup>
+
 	<!-- Central package management - versions live in Directory.Packages.props -->
 	<ItemGroup>
 		<PackageReference Include="Umbraco.Cms.Core" />

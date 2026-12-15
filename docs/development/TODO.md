@@ -4,20 +4,9 @@ Open items from the code review of the Postmark email sender
 ([`PostmarkEmailSender.cs`](../../src/Umbraco.Community.Postmark/Mail/PostmarkEmailSender.cs)).
 None of these block basic sending; they cover edge cases where it behaves worse than Umbraco's built-in SMTP sender.
 
-Tests live in [`tests/Umbraco.Community.Postmark.Tests`](../../tests/Umbraco.Community.Postmark.Tests). Some of them
-pin down the current behaviour described below; update them as each item is fixed.
+Tests live in [`tests/Umbraco.Community.Postmark.Tests`](../../tests/Umbraco.Community.Postmark.Tests).
 
 ## Email sending
-
-### Send attachments with their real content type
-Every attachment is sent as `application/octet-stream`. Umbraco's SMTP sender works out the type from the file
-name, so PDFs and images arrive with their proper types.
-
-- Look the type up with `FileExtensionContentTypeProvider.TryGetContentType(fileName, ...)`, falling back to
-  `application/octet-stream`. This needs `<FrameworkReference Include="Microsoft.AspNetCore.App" />` in the csproj.
-- Skip attachments with a null stream (they currently throw a `NullReferenceException`).
-- Rewind seekable streams that aren't at position 0.
-- Update `Sends_attachments_as_base64` in `PostmarkEmailSenderTests`, which asserts the current octet-stream type.
 
 ### Don't reveal which accounts exist through password-reset failures
 A password-reset email is only sent for existing users. If Postmark rejects it (for example 406 inactive recipient
