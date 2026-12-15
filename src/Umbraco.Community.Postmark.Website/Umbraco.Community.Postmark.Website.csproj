@@ -2,6 +2,11 @@
   <PropertyGroup>
     <CompressionEnabled>false</CompressionEnabled> <!-- Disable compression. E.g. for umbraco backoffice files. These files should be precompressed by node and not let dotnet handle it -->
     <UserSecretsId>a98be8bc-264a-4195-b0b2-39b58a951bdd</UserSecretsId>
+    <!--
+      Not for the sample site: Umbraco compiles its Razor views at runtime with these settings, and the Clean starter
+      kit's views use APIs obsolete in Umbraco 17, so a warning would break the page instead of being reported.
+    -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
