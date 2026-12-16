@@ -25,11 +25,30 @@ Shared build settings are in `Directory.Build.props`: warnings are errors, and b
 instead of each project's `bin` and `obj`. `global.json` pins the .NET SDK, and `nuget.config` restores from
 nuget.org only.
 
+### Branches
+Each Umbraco major the package supports has its own branch, as Umbraco's own repository does:
+
+| Branch | Umbraco | Package |
+|---|---|---|
+| `main` | 18 | 18.x |
+| `v17/dev` | 17 | 17.x |
+
+`main` is the newest major. Before `main` moves to the next one, branch it as `v<major>/dev`.
+
+Fix a bug on the oldest branch that has it, then merge that branch up into each newer one (`v17/dev` into `main`).
+New features go on `main`; cherry-pick one into an older branch only if that Umbraco major needs it.
+
+The sample site's database is gitignored, so it's shared by whatever branch is checked out, and running the site on a
+newer Umbraco upgrades it for good. Work on each branch in its own folder with `git worktree`, e.g.
+`git worktree add ..\Umbraco.Community.Postmark-v17 v17/dev`, and copy the site's `umbraco/` and `wwwroot/media/`
+folders into the new one.
+
 ### Umbraco version support
-The package is built against the **lowest** Umbraco version it supports, set in
-`src/Umbraco.Community.Postmark/Directory.Packages.props`: currently `[17.9.0, 18.0.0)`. That range becomes the
+Each branch is built against the **lowest** Umbraco version it supports, set in
+`src/Umbraco.Community.Postmark/Directory.Packages.props`: `[18.4.0, 19.0.0)` on `main`. That range becomes the
 package's dependency, and the Umbraco Marketplace shows it as the supported versions. Raise the minimum when a newer
-Umbraco fixes something the package would otherwise work around.
+Umbraco fixes something the package would otherwise work around: 17.9.0 and 18.4.0 are the first releases where a
+failed password-reset email no longer reveals which addresses have accounts.
 
 ### Keep the sample site's secrets out of source control
 The sample site reads `Postmark:ServerToken` from user-secrets or `appsettings.Local.json` (gitignored; copy
@@ -55,7 +74,8 @@ GitHub Actions publishes from a **tag**. It also builds and tests every push to 
 and every pull request into them (`.github/workflows/ci.yml`).
 
 The version comes only from the tag: the csproj's `<Version>` is a `0.0.0-dev` placeholder, so there's nothing to
-bump. Tag the commit on `main` you want to release and push the tag:
+bump. Tag the commit you want to release, on the branch for its Umbraco major (see [Branches](#branches)), and push
+the tag. The workflow refuses a tag whose major doesn't match that branch's Umbraco version.
 
 ```powershell
 git tag v<version>

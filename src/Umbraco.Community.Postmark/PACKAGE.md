@@ -5,13 +5,26 @@ Sends Umbraco's emails (password resets, user invites, notifications) through th
 
 ## Requirements
 
-Umbraco 17.9.0 or later (below 18). Earlier 17.x versions are not supported: before 17.9, a failed password-reset
-email returned an error instead of the usual success response, revealing which addresses have backoffice accounts.
+The package's major version matches the Umbraco major version it's for:
+
+| Package | Umbraco |
+|---|---|
+| 18.x | 18.4.0 or later (below 19) |
+| 17.x | 17.9.0 or later (below 18) |
+
+Earlier Umbraco 17 and 18 versions are not supported: before 17.9 and 18.4, a failed password-reset email returned an
+error instead of the usual success response, revealing which addresses have backoffice accounts.
 
 ## Installation
 
 ```
 dotnet add package Umbraco.Community.Postmark
+```
+
+That installs the newest version. On an older Umbraco major, ask for the matching package major, e.g. on Umbraco 17:
+
+```
+dotnet add package Umbraco.Community.Postmark --version 17.*
 ```
 
 Then add your Postmark server token and sender to the `Postmark` section of `appsettings.json` (see below) and

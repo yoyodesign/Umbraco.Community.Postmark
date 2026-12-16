@@ -6,7 +6,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageVersion Include="Umbraco.Cms.Core" Version="[17.9.0, 18.0.0)" />
+		<PackageVersion Include="Umbraco.Cms.Core" Version="[18.4.0, 19.0.0)" />
 		<PackageVersion Include="Postmark" Version="5.4.1" />
 	</ItemGroup>
 </Project>
