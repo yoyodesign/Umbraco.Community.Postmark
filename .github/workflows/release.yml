@@ -21,6 +21,8 @@ jobs:
       id-token: write   # GitHub OIDC token for NuGet Trusted Publishing
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # Full history, to check the tagged commit is on a release branch.
 
       - uses: actions/setup-dotnet@v5
         with:
@@ -35,6 +37,30 @@ jobs:
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # The package's major version is the Umbraco major it's for, and each major is released from its own branch:
+      # main for the newest, v<major>/dev for older ones. So v17.1.0 must be built against Umbraco 17, from one of those.
+      - name: Check the tag matches the Umbraco version and branch
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          MAJOR="${VERSION%%.*}"
+          RANGE=$(grep -oP 'Include="Umbraco.Cms.Core" Version="\K[^"]+' src/Umbraco.Community.Postmark/Directory.Packages.props)
+          UMBRACO_MAJOR=$(grep -oP '^\[\K[0-9]+' <<< "$RANGE")
+          if [[ "$MAJOR" != "$UMBRACO_MAJOR" ]]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but this commit builds against Umbraco $RANGE. Tag it v$UMBRACO_MAJOR.x.y, or tag a commit from the Umbraco $MAJOR branch."
+            exit 1
+          fi
+
+          for BRANCH in main "v$MAJOR/dev"; do
+            if git fetch --quiet --no-tags origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null \
+              && git merge-base --is-ancestor "$GITHUB_SHA" "origin/$BRANCH"; then
+              echo "Releasing $VERSION for Umbraco $RANGE from $BRANCH."
+              exit 0
+            fi
+          done
+          echo "::error::The tag is $GITHUB_REF_NAME, but the commit isn't on main or v$MAJOR/dev. Merge it into one of them, then tag it there."
+          exit 1
 
       # Build with the tag's version too, so the DLL carries it, not just the package.
       - name: Build

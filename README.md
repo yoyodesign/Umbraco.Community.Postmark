@@ -51,8 +51,8 @@ Prereleases add a suffix, e.g. `17.1.0-beta.1`.
 
 ## Publishing a new version
 
-GitHub Actions publishes from a **tag**. It also builds and tests every pull request and every push to `main`
-(`.github/workflows/ci.yml`).
+GitHub Actions publishes from a **tag**. It also builds and tests every push to `main` and the `v*/dev` branches,
+and every pull request into them (`.github/workflows/ci.yml`).
 
 The version comes only from the tag: the csproj's `<Version>` is a `0.0.0-dev` placeholder, so there's nothing to
 bump. Tag the commit on `main` you want to release and push the tag:

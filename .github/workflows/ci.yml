@@ -1,10 +1,12 @@
-# Checks every pull request and every push to main. Publishing is release.yml, from a v<version> tag.
+# Checks every push to main (the newest Umbraco major) and to each older major's v<major>/dev branch, and every pull
+# request into them. Publishing is release.yml, from a v<version> tag.
 name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'v*/dev' ]
   pull_request:
+    branches: [ main, 'v*/dev' ]
 
 permissions:
   contents: read
