@@ -52,12 +52,6 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 	/// <summary>The clock for the availability cache. Tests replace it to control expiry.</summary>
 	internal TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
-	public Task SendAsync(EmailMessage message, string emailType)
-		=> SendInternalAsync(message, emailType);
-
-	public Task SendAsync(EmailMessage message, string emailType, bool enableNotification)
-		=> SendInternalAsync(message, emailType);
-
 	public Task SendAsync(EmailMessage message, string emailType, bool enableNotification = false, TimeSpan? expires = null)
 		=> SendInternalAsync(message, emailType);
 
@@ -71,10 +65,6 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 		return string.IsNullOrWhiteSpace(settings.ServerToken) == false
 			&& string.IsNullOrWhiteSpace(settings.From) == false;
 	}
-
-	/// <inheritdoc cref="IsEmailConfigured"/>
-	[Obsolete("Please use IsEmailConfigured or IsEmailAvailableAsync. Scheduled for removal in Umbraco 19.")]
-	public bool CanSendRequiredEmail() => IsEmailConfigured();
 
 	/// <summary>
 	/// True when email is configured and Postmark accepts the server token and the message stream can send.

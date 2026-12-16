@@ -9,6 +9,7 @@ The package's major version matches the Umbraco major version it's for:
 
 | Package | Umbraco |
 |---|---|
+| 19.x | 19.0.0 or later (below 20) |
 | 18.x | 18.4.0 or later (below 19) |
 | 17.x | 17.9.0 or later (below 18) |
 

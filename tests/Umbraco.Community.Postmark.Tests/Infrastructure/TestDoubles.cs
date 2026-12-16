@@ -86,14 +86,12 @@ internal sealed class TestPostmarkHealthCheck(
 /// <summary>Stands in for Umbraco's SMTP sender, or any other sender that replaced Postmark.</summary>
 internal sealed class OtherEmailSender : IEmailSender
 {
-	public Task SendAsync(EmailMessage message, string emailType) => Task.CompletedTask;
-
-	public Task SendAsync(EmailMessage message, string emailType, bool enableNotification) => Task.CompletedTask;
-
 	public Task SendAsync(EmailMessage message, string emailType, bool enableNotification = false, TimeSpan? expires = null)
 		=> Task.CompletedTask;
 
-	public bool CanSendRequiredEmail() => true;
+	public bool IsEmailConfigured() => true;
+
+	public Task<bool> IsEmailAvailableAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
 }
 
 internal static class HealthCheckStatusExtensions

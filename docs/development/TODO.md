@@ -12,6 +12,13 @@ Tests live in [`tests/Umbraco.Community.Postmark.Tests`](../../tests/Umbraco.Com
 The package has no icon, so NuGet and the Umbraco Marketplace show their defaults. Add a square PNG (128x128 or
 larger) to the package project and set `PackageIcon` in the csproj.
 
+## Sample site
+
+### Move the Umbraco 19 sample site to Clean 19.0.0
+On `main`, the sample site uses the Clean starter kit's release candidate, `19.0.0-rc04`, because Clean 19.0.0 isn't
+on nuget.org yet. Update `Clean` in the site's `Directory.Packages.props` once it is. This only affects the sample
+site, not the package.
+
 ## Parked
 
 ### Enforce Postmark's recipient limit

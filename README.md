@@ -30,12 +30,14 @@ Each Umbraco major the package supports has its own branch, as Umbraco's own rep
 
 | Branch | Umbraco | Package |
 |---|---|---|
-| `main` | 18 | 18.x |
+| `main` | 19 | 19.x |
+| `v18/dev` | 18 | 18.x |
 | `v17/dev` | 17 | 17.x |
 
 `main` is the newest major. Before `main` moves to the next one, branch it as `v<major>/dev`.
 
-Fix a bug on the oldest branch that has it, then merge that branch up into each newer one (`v17/dev` into `main`).
+Fix a bug on the oldest branch that has it, then merge that branch up into each newer one in turn (`v17/dev` into
+`v18/dev`, then `v18/dev` into `main`).
 New features go on `main`; cherry-pick one into an older branch only if that Umbraco major needs it.
 
 The sample site's database is gitignored, so it's shared by whatever branch is checked out, and running the site on a
@@ -45,10 +47,13 @@ folders into the new one.
 
 ### Umbraco version support
 Each branch is built against the **lowest** Umbraco version it supports, set in
-`src/Umbraco.Community.Postmark/Directory.Packages.props`: `[18.4.0, 19.0.0)` on `main`. That range becomes the
+`src/Umbraco.Community.Postmark/Directory.Packages.props`: `[19.0.0, 20.0.0)` on `main`. That range becomes the
 package's dependency, and the Umbraco Marketplace shows it as the supported versions. Raise the minimum when a newer
 Umbraco fixes something the package would otherwise work around: 17.9.0 and 18.4.0 are the first releases where a
-failed password-reset email no longer reveals which addresses have accounts.
+failed password-reset email no longer reveals which addresses have accounts, and 19.0.0 has the fix from the start.
+
+`main` also needs .NET 11 (Umbraco 19 targets `net11.0`); `v17/dev` and `v18/dev` use .NET 10. Each branch's
+`global.json` names its SDK.
 
 ### Keep the sample site's secrets out of source control
 The sample site reads `Postmark:ServerToken` from user-secrets or `appsettings.Local.json` (gitignored; copy
