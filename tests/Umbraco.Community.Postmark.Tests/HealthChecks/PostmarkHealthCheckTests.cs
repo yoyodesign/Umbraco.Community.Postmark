@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.HealthChecks;
 using Umbraco.Cms.Core.Mail;
 using Umbraco.Community.Postmark.Configuration;
@@ -14,6 +15,8 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 	private const string SendTestEmailAlias = "postmarkSendTestEmail";
 
 	private readonly PostmarkSettings _settings = new() { ServerToken = ServerToken, From = "noreply@example.com" };
+	private readonly GlobalSettings _globalSettings = new();
+	private readonly ContentSettings _contentSettings = new();
 	private FakePostmarkApi _api = null!;
 	private TestOptionsMonitor<PostmarkSettings> _monitor = null!;
 	private PostmarkEmailSender _postmarkSender = null!;
@@ -28,7 +31,8 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 	{
 		_api = await FakePostmarkApi.StartAsync();
 		_monitor = new TestOptionsMonitor<PostmarkSettings>(_settings);
-		_postmarkSender = new TestPostmarkEmailSender(_monitor, new ListLogger<PostmarkEmailSender>(), _api.BaseUri);
+		_postmarkSender = new TestPostmarkEmailSender(
+			_monitor, new ListLogger<PostmarkEmailSender>(), _api.BaseUri, _globalSettings, _contentSettings);
 	}
 
 	public ValueTask DisposeAsync() => _api.DisposeAsync();
@@ -37,6 +41,7 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 	public async Task Reports_success_for_a_complete_working_configuration()
 	{
 		_settings.MessageStream = "outbound";
+		_settings.VerifiedSenders = "example.com";
 
 		List<HealthCheckStatus> statuses = await GetStatusesAsync();
 
@@ -67,7 +72,7 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 	[Fact]
 	public async Task Offers_the_send_test_email_action_when_the_token_is_accepted()
 	{
-		HealthCheckStatus from = (await GetStatusesAsync()).Row("Postmark:From");
+		HealthCheckStatus from = (await GetStatusesAsync()).Row("Sender address");
 
 		Assert.Equal(SendTestEmailAlias, Assert.Single(from.Actions).Alias);
 	}
@@ -102,7 +107,7 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 		List<HealthCheckStatus> statuses = await GetStatusesAsync(new OtherEmailSender());
 
 		Assert.Equal(StatusResultType.Error, statuses.Row("Umbraco is not sending email through Postmark").ResultType);
-		Assert.Empty(statuses.Row("Postmark:From").Actions);
+		Assert.Empty(statuses.Row("Sender address").Actions);
 	}
 
 	[Fact]
@@ -115,7 +120,7 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 		Assert.Equal(StatusResultType.Error, statuses.Row("Postmark:ServerToken is not configured").ResultType);
 		Assert.DoesNotContain(statuses, s => s.Message.StartsWith("Postmark:ServerToken is valid", StringComparison.Ordinal));
 		Assert.Equal(StatusResultType.Info, statuses.Row("Message stream").ResultType);
-		Assert.Empty(statuses.Row("Postmark:From").Actions);
+		Assert.Empty(statuses.Row("Sender address").Actions);
 		Assert.Empty(_api.Requests);
 	}
 
@@ -128,7 +133,7 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 
 		Assert.Equal(StatusResultType.Error, statuses.Row("Postmark:ServerToken is not valid").ResultType);
 		Assert.Equal(StatusResultType.Info, statuses.Row("Message stream").ResultType);
-		Assert.Empty(statuses.Row("Postmark:From").Actions);
+		Assert.Empty(statuses.Row("Sender address").Actions);
 	}
 
 	[Fact]
@@ -143,7 +148,7 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 
 		Assert.Equal(StatusResultType.Error, statuses.Row("Postmark:ServerToken could not be validated").ResultType);
 		Assert.Equal(StatusResultType.Info, statuses.Row("Message stream").ResultType);
-		Assert.Empty(statuses.Row("Postmark:From").Actions);
+		Assert.Empty(statuses.Row("Sender address").Actions);
 	}
 
 	[Fact]
@@ -189,10 +194,61 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 	{
 		_settings.From = from;
 
-		HealthCheckStatus row = (await GetStatusesAsync()).Row("Postmark:From");
+		HealthCheckStatus row = (await GetStatusesAsync()).Row("Sender address");
 
 		Assert.Equal(StatusResultType.Error, row.ResultType);
 		Assert.Empty(row.Actions);
+	}
+
+	[Fact]
+	public async Task Reports_which_setting_the_sender_address_comes_from()
+	{
+		_settings.From = "";
+		_globalSettings.Smtp = new SmtpSettings { From = "site@example.com" };
+
+		HealthCheckStatus row = (await GetStatusesAsync()).Row("Sender address");
+
+		Assert.Equal(StatusResultType.Success, row.ResultType);
+		Assert.Contains("site@example.com", row.Message);
+		Assert.Contains(SenderAddress.SmtpFromSetting, row.Message);
+		Assert.Equal(SendTestEmailAlias, Assert.Single(row.Actions).Alias);
+	}
+
+	[Theory]
+	[InlineData("", StatusResultType.Info)]
+	[InlineData("noreply@example.com, example.org", StatusResultType.Success)]
+	[InlineData("example.org, not a domain", StatusResultType.Warning)]
+	public async Task Reports_the_verified_senders(string verifiedSenders, StatusResultType expected)
+	{
+		_settings.VerifiedSenders = verifiedSenders;
+
+		HealthCheckStatus row = (await GetStatusesAsync()).Row("Postmark:VerifiedSenders");
+
+		Assert.Equal(expected, row.ResultType);
+	}
+
+	[Fact]
+	public async Task Lists_the_verified_senders_and_invalid_entries()
+	{
+		_settings.VerifiedSenders = "example.org,noreply@example.com,not a domain";
+
+		HealthCheckStatus row = (await GetStatusesAsync()).Row("Postmark:VerifiedSenders");
+
+		Assert.Contains("ignored: not a domain.", row.Message);
+		Assert.Contains("Emails from noreply@example.com, example.org are sent", row.Message);
+	}
+
+	[Fact]
+	public async Task Sends_the_test_email_from_the_fallback_sender_address()
+	{
+		_settings.From = "";
+		_contentSettings.Notifications.Email = "notifications@example.com";
+
+		HealthCheckStatus status = await ExecuteSendTestEmailAsync();
+
+		Assert.Equal(StatusResultType.Success, status.ResultType);
+		Assert.Contains("notifications@example.com", status.Message);
+		Assert.Equal("notifications@example.com", Assert.Single(_api.Requests, r => r.Path == "/email").Property("From"));
 	}
 
 	[Fact]
@@ -241,7 +297,7 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 		Assert.Equal(StatusResultType.Error, row.ResultType);
 		Assert.Contains("2026-01-01 00:00:00 UTC", row.Message);
 		Assert.Contains("not a Sender Signature", row.Message);
-		Assert.Equal(statuses.IndexOf(statuses.Row("Postmark:From")) + 1, statuses.IndexOf(row));
+		Assert.Equal(statuses.IndexOf(statuses.Row("Sender address")) + 1, statuses.IndexOf(row));
 	}
 
 	[Fact]
@@ -325,7 +381,13 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 
 	private PostmarkHealthCheck CreateHealthCheck(IEmailSender? emailSender = null)
 		=> new TestPostmarkHealthCheck(
-			_monitor, emailSender ?? _postmarkSender, _testEmailResults, new ListLogger<PostmarkHealthCheck>(), _api.BaseUri);
+			_monitor,
+			emailSender ?? _postmarkSender,
+			_testEmailResults,
+			new ListLogger<PostmarkHealthCheck>(),
+			_api.BaseUri,
+			_globalSettings,
+			_contentSettings);
 
 	private async Task<List<HealthCheckStatus>> GetStatusesAsync(IEmailSender? emailSender = null)
 		=> [.. await CreateHealthCheck(emailSender).GetStatusAsync()];
