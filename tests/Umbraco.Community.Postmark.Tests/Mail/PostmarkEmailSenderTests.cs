@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PostmarkDotNet.Exceptions;
+using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.Models.Email;
 using Umbraco.Community.Postmark.Configuration;
 using Umbraco.Community.Postmark.Mail;
@@ -15,6 +16,8 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 	private const string VerifiedFrom = "noreply@example.com";
 
 	private readonly PostmarkSettings _settings = new() { ServerToken = ServerToken, From = VerifiedFrom };
+	private readonly GlobalSettings _globalSettings = new();
+	private readonly ContentSettings _contentSettings = new();
 	private readonly ListLogger<PostmarkEmailSender> _logger = new();
 	private FakePostmarkApi _api = null!;
 	private PostmarkEmailSender _sender = null!;
@@ -22,7 +25,8 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 	public async ValueTask InitializeAsync()
 	{
 		_api = await FakePostmarkApi.StartAsync();
-		_sender = new TestPostmarkEmailSender(new TestOptionsMonitor<PostmarkSettings>(_settings), _logger, _api.BaseUri);
+		_sender = new TestPostmarkEmailSender(
+			new TestOptionsMonitor<PostmarkSettings>(_settings), _logger, _api.BaseUri, _globalSettings, _contentSettings);
 	}
 
 	public ValueTask DisposeAsync() => _api.DisposeAsync();
@@ -161,7 +165,91 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 	}
 
 	[Fact]
-	public async Task Uses_message_From_when_Postmark_From_is_not_configured()
+	public async Task Falls_back_to_Smtp_From_and_moves_the_message_From_to_ReplyTo()
+	{
+		_settings.From = "";
+		_globalSettings.Smtp = new SmtpSettings { From = "site@example.com" };
+		_contentSettings.Notifications.Email = "notifications@example.com";
+
+		await _sender.SendAsync(new EmailMessage("editor@customer.com", "to@example.com", "Subject", "Body", false), "UserInvite");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("site@example.com", request.Property("From"));
+		Assert.Equal("editor@customer.com", request.Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Falls_back_to_Notifications_Email_when_Smtp_From_is_not_configured()
+	{
+		_settings.From = "";
+		_contentSettings.Notifications.Email = "notifications@example.com";
+
+		await _sender.SendAsync(new EmailMessage("notifications@example.com", "to@example.com", "Subject", "Body", false), "Notification");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("notifications@example.com", request.Property("From"));
+		Assert.Null(request.Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Prefers_Postmark_From_to_Smtp_From()
+	{
+		_globalSettings.Smtp = new SmtpSettings { From = "site@example.com" };
+
+		await _sender.SendAsync(new EmailMessage("site@example.com", "to@example.com", "Subject", "Body", false), "Notification");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal(VerifiedFrom, request.Property("From"));
+		Assert.Equal("site@example.com", request.Property("ReplyTo"));
+	}
+
+	[Theory]
+	[InlineData("sales@customer.com")]
+	[InlineData("customer.com")]
+	public async Task Keeps_a_verified_message_From_and_adds_no_ReplyTo(string verifiedSenders)
+	{
+		_settings.VerifiedSenders = verifiedSenders;
+
+		await _sender.SendAsync(
+			new EmailMessage("Sales <sales@customer.com>", "to@example.com", "Subject", "Body", false), "UmbracoFormsWorkflow");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("\"Sales\" <sales@customer.com>", request.Property("From"));
+		Assert.Null(request.Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Keeps_the_message_ReplyTo_with_a_verified_message_From()
+	{
+		_settings.VerifiedSenders = "customer.com";
+		var message = new EmailMessage(
+			"sales@customer.com", ["to@example.com"], null, null, ["visitor@example.net"], "Subject", "Body", false, null);
+
+		await _sender.SendAsync(message, "UmbracoFormsWorkflow");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("sales@customer.com", request.Property("From"));
+		Assert.Equal("visitor@example.net", request.Property("ReplyTo"));
+	}
+
+	[Theory]
+	[InlineData("other@customer.com")]
+	[InlineData("mail.customer.com")]
+	[InlineData("not a domain")]
+	[InlineData("")]
+	public async Task Replaces_a_message_From_that_is_not_a_verified_sender(string verifiedSenders)
+	{
+		_settings.VerifiedSenders = verifiedSenders;
+
+		await _sender.SendAsync(new EmailMessage("sales@customer.com", "to@example.com", "Subject", "Body", false), "UserInvite");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal(VerifiedFrom, request.Property("From"));
+		Assert.Equal("sales@customer.com", request.Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Uses_message_From_when_no_sender_address_is_configured()
 	{
 		_settings.From = " ";
 
@@ -375,12 +463,24 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 	[InlineData(" ", "noreply@example.com", false)]
 	[InlineData("token", "", false)]
 	[InlineData("token", " ", false)]
-	public void IsEmailConfigured_needs_server_token_and_From(string serverToken, string from, bool expected)
+	public void IsEmailConfigured_needs_server_token_and_sender_address(string serverToken, string from, bool expected)
 	{
 		_settings.ServerToken = serverToken;
 		_settings.From = from;
 
 		Assert.Equal(expected, _sender.IsEmailConfigured());
 		Assert.Empty(_api.Requests);
+	}
+
+	[Theory]
+	[InlineData("smtp@example.com", null)]
+	[InlineData(null, "notifications@example.com")]
+	public void IsEmailConfigured_accepts_a_fallback_sender_address(string? smtpFrom, string? notificationsEmail)
+	{
+		_settings.From = "";
+		_globalSettings.Smtp = smtpFrom is null ? null : new SmtpSettings { From = smtpFrom };
+		_contentSettings.Notifications.Email = notificationsEmail;
+
+		Assert.True(_sender.IsEmailConfigured());
 	}
 }

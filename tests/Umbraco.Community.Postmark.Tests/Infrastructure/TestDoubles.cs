@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PostmarkDotNet;
+using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.HealthChecks;
 using Umbraco.Cms.Core.Mail;
 using Umbraco.Cms.Core.Models.Email;
@@ -60,25 +61,43 @@ internal sealed class ListLogger<T> : ILogger<T>
 }
 
 /// <summary>The Postmark sender, pointed at a fake Postmark API.</summary>
+/// <remarks>Umbraco's settings default to a site with no SMTP or notification email settings.</remarks>
 internal sealed class TestPostmarkEmailSender(
 	IOptionsMonitor<PostmarkSettings> settingsMonitor,
 	ILogger<PostmarkEmailSender> logger,
-	string apiBaseUri)
-	: PostmarkEmailSender(settingsMonitor, logger)
+	string apiBaseUri,
+	GlobalSettings? globalSettings = null,
+	ContentSettings? contentSettings = null)
+	: PostmarkEmailSender(
+		settingsMonitor,
+		new TestOptionsMonitor<GlobalSettings>(globalSettings ?? new GlobalSettings()),
+		new TestOptionsMonitor<ContentSettings>(contentSettings ?? new ContentSettings()),
+		logger)
 {
 	internal override PostmarkClient CreateClient(string serverToken) => new(serverToken, apiBaseUri);
 }
 
 /// <summary>The Postmark health check, pointed at a fake Postmark API.</summary>
-/// <remarks>Umbraco's <see cref="HealthCheck"/> constructor requires the attribute on the concrete type itself.</remarks>
+/// <remarks>
+/// Umbraco's <see cref="HealthCheck"/> constructor requires the attribute on the concrete type itself. Umbraco's
+/// settings default to a site with no SMTP or notification email settings.
+/// </remarks>
 [HealthCheck("0b6a2f1e-8d4c-4b7a-9e3f-1c5d7a9b2e40", "Postmark (test)")]
 internal sealed class TestPostmarkHealthCheck(
 	IOptionsMonitor<PostmarkSettings> settingsMonitor,
 	IEmailSender emailSender,
 	PostmarkTestEmailResults testEmailResults,
 	ILogger<PostmarkHealthCheck> logger,
-	string apiBaseUri)
-	: PostmarkHealthCheck(settingsMonitor, emailSender, testEmailResults, logger)
+	string apiBaseUri,
+	GlobalSettings? globalSettings = null,
+	ContentSettings? contentSettings = null)
+	: PostmarkHealthCheck(
+		settingsMonitor,
+		new TestOptionsMonitor<GlobalSettings>(globalSettings ?? new GlobalSettings()),
+		new TestOptionsMonitor<ContentSettings>(contentSettings ?? new ContentSettings()),
+		emailSender,
+		testEmailResults,
+		logger)
 {
 	internal override PostmarkClient CreateClient(string serverToken) => new(serverToken, apiBaseUri);
 }
