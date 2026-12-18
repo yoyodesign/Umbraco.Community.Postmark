@@ -203,6 +203,51 @@ public sealed class PostmarkEmailSenderTests : IAsyncLifetime
 		Assert.Equal("site@example.com", request.Property("ReplyTo"));
 	}
 
+	[Theory]
+	[InlineData("sales@customer.com")]
+	[InlineData("customer.com")]
+	public async Task Keeps_a_verified_message_From_and_adds_no_ReplyTo(string verifiedSenders)
+	{
+		_settings.VerifiedSenders = verifiedSenders;
+
+		await _sender.SendAsync(
+			new EmailMessage("Sales <sales@customer.com>", "to@example.com", "Subject", "Body", false), "UmbracoFormsWorkflow");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("\"Sales\" <sales@customer.com>", request.Property("From"));
+		Assert.Null(request.Property("ReplyTo"));
+	}
+
+	[Fact]
+	public async Task Keeps_the_message_ReplyTo_with_a_verified_message_From()
+	{
+		_settings.VerifiedSenders = "customer.com";
+		var message = new EmailMessage(
+			"sales@customer.com", ["to@example.com"], null, null, ["visitor@example.net"], "Subject", "Body", false, null);
+
+		await _sender.SendAsync(message, "UmbracoFormsWorkflow");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal("sales@customer.com", request.Property("From"));
+		Assert.Equal("visitor@example.net", request.Property("ReplyTo"));
+	}
+
+	[Theory]
+	[InlineData("other@customer.com")]
+	[InlineData("mail.customer.com")]
+	[InlineData("not a domain")]
+	[InlineData("")]
+	public async Task Replaces_a_message_From_that_is_not_a_verified_sender(string verifiedSenders)
+	{
+		_settings.VerifiedSenders = verifiedSenders;
+
+		await _sender.SendAsync(new EmailMessage("sales@customer.com", "to@example.com", "Subject", "Body", false), "UserInvite");
+
+		RecordedRequest request = Assert.Single(_api.Requests);
+		Assert.Equal(VerifiedFrom, request.Property("From"));
+		Assert.Equal("sales@customer.com", request.Property("ReplyTo"));
+	}
+
 	[Fact]
 	public async Task Uses_message_From_when_no_sender_address_is_configured()
 	{

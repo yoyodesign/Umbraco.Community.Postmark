@@ -43,4 +43,11 @@ public class PostmarkSettings
 	/// (see <see cref="SenderAddress"/>). Email is not sent while none of them is set.
 	/// </summary>
 	public string From { get; set; } = string.Empty;
+
+	/// <summary>
+	/// Optional. A comma-separated list of senders verified in Postmark, as email addresses and whole domains, e.g.
+	/// <c>noreply@example.com,example.org</c>. An email whose own From is on the list is sent from it, as Umbraco
+	/// asked, instead of from the sender address. A domain doesn't cover its subdomains.
+	/// </summary>
+	public string VerifiedSenders { get; set; } = string.Empty;
 }

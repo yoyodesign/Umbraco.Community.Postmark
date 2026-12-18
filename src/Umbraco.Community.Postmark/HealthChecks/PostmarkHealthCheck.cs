@@ -94,6 +94,8 @@ public class PostmarkHealthCheck(
 			statuses.Add(lastTestEmail);
 		}
 
+		statuses.Add(CheckVerifiedSenders(settings));
+
 		return statuses;
 	}
 
@@ -263,6 +265,33 @@ public class PostmarkHealthCheck(
 		}
 
 		return status;
+	}
+
+	private HealthCheckStatus CheckVerifiedSenders(PostmarkSettings settings)
+	{
+		VerifiedSenders senders = VerifiedSenders.Parse(settings.VerifiedSenders);
+		string listed = string.Join(", ", senders.Addresses.Concat(senders.Domains));
+
+		if (senders.Invalid.Count > 0)
+		{
+			return Status(
+				StatusResultType.Warning,
+				$"Postmark:VerifiedSenders has entries that are not a valid email address or domain, and are ignored: " +
+				$"{string.Join(", ", senders.Invalid)}." +
+				(senders.IsEmpty ? string.Empty : $" Emails from {listed} are sent from their own From address."));
+		}
+
+		if (senders.IsEmpty)
+		{
+			return Status(
+				StatusResultType.Info,
+				"Postmark:VerifiedSenders is not configured, so every email is sent from the sender address.");
+		}
+
+		return Status(
+			StatusResultType.Success,
+			$"Postmark:VerifiedSenders is configured: emails from {listed} are sent from their own From address. " +
+			"Postmark only accepts them if each is a verified sender signature or domain.");
 	}
 
 	private async Task<HealthCheckStatus> SendTestEmailAsync()

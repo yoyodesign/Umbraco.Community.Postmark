@@ -21,9 +21,10 @@ namespace Umbraco.Community.Postmark.Mail;
 /// are specific to the built-in SMTP sender and are ignored here: every message goes straight to Postmark.
 /// <para>
 /// Postmark only accepts verified senders, but Umbraco often puts a backoffice user's own address in From
-/// (for example on user invites). So the sender address (<c>Postmark:From</c>, else <c>Umbraco:CMS:Global:Smtp:From</c>,
-/// else <c>Umbraco:CMS:Content:Notifications:Email</c>) is always used as the From address, and Umbraco's original
-/// From is moved to Reply-To.
+/// (for example on user invites). So unless Umbraco's From is listed in <c>Postmark:VerifiedSenders</c>, the sender
+/// address (<c>Postmark:From</c>, else <c>Umbraco:CMS:Global:Smtp:From</c>, else
+/// <c>Umbraco:CMS:Content:Notifications:Email</c>) is used as the From address, and Umbraco's original From is moved
+/// to Reply-To.
 /// </para>
 /// </remarks>
 public partial class PostmarkEmailSender(
@@ -126,8 +127,12 @@ public partial class PostmarkEmailSender(
 			return;
 		}
 
+		// Umbraco's own From is kept when it's a verified sender, e.g. a Forms workflow's Sender Email on the site's domain.
+		MailAddress? verifiedFrom = GetVerifiedFrom(message.From, settings);
 		SenderAddress? senderAddress = GetSenderAddress();
-		string? from = senderAddress?.Address ?? message.From?.Trim();
+		string? from = verifiedFrom is not null
+			? Format(verifiedFrom)
+			: senderAddress?.Address ?? message.From?.Trim();
 		if (string.IsNullOrWhiteSpace(from))
 		{
 			throw new InvalidOperationException(
@@ -143,7 +148,7 @@ public partial class PostmarkEmailSender(
 		}
 
 		string? replyTo = FormatAddresses(message.ReplyTo, "Reply-To", emailType)
-			?? GetReplacedFrom(message.From, senderAddress?.Address, emailType);
+			?? (verifiedFrom is null ? GetReplacedFrom(message.From, senderAddress?.Address, emailType) : null);
 
 		var postmarkMessage = new PostmarkMessage
 		{
@@ -317,6 +322,21 @@ public partial class PostmarkEmailSender(
 			&& ContentTypeProvider.TryGetContentType(fileName, out string? contentType)
 				? contentType
 				: DefaultAttachmentContentType;
+
+	/// <summary>
+	/// Umbraco's original From, when it is a single valid address listed in <c>Postmark:VerifiedSenders</c>, or on a
+	/// domain listed there. Null otherwise, and the sender address is used instead.
+	/// </summary>
+	private static MailAddress? GetVerifiedFrom(string? originalFrom, PostmarkSettings settings)
+	{
+		if (string.IsNullOrWhiteSpace(originalFrom)
+			|| MailAddress.TryCreate(originalFrom.Trim(), out MailAddress? address) == false)
+		{
+			return null;
+		}
+
+		return VerifiedSenders.Parse(settings.VerifiedSenders).Contains(address) ? address : null;
+	}
 
 	/// <summary>
 	/// Umbraco's original From, formatted for Reply-To, when the sender address replaced it with a different

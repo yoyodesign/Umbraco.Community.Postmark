@@ -41,6 +41,7 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 	public async Task Reports_success_for_a_complete_working_configuration()
 	{
 		_settings.MessageStream = "outbound";
+		_settings.VerifiedSenders = "example.com";
 
 		List<HealthCheckStatus> statuses = await GetStatusesAsync();
 
@@ -211,6 +212,30 @@ public sealed class PostmarkHealthCheckTests : IAsyncLifetime
 		Assert.Contains("site@example.com", row.Message);
 		Assert.Contains(SenderAddress.SmtpFromSetting, row.Message);
 		Assert.Equal(SendTestEmailAlias, Assert.Single(row.Actions).Alias);
+	}
+
+	[Theory]
+	[InlineData("", StatusResultType.Info)]
+	[InlineData("noreply@example.com, example.org", StatusResultType.Success)]
+	[InlineData("example.org, not a domain", StatusResultType.Warning)]
+	public async Task Reports_the_verified_senders(string verifiedSenders, StatusResultType expected)
+	{
+		_settings.VerifiedSenders = verifiedSenders;
+
+		HealthCheckStatus row = (await GetStatusesAsync()).Row("Postmark:VerifiedSenders");
+
+		Assert.Equal(expected, row.ResultType);
+	}
+
+	[Fact]
+	public async Task Lists_the_verified_senders_and_invalid_entries()
+	{
+		_settings.VerifiedSenders = "example.org,noreply@example.com,not a domain";
+
+		HealthCheckStatus row = (await GetStatusesAsync()).Row("Postmark:VerifiedSenders");
+
+		Assert.Contains("ignored: not a domain.", row.Message);
+		Assert.Contains("Emails from noreply@example.com, example.org are sent", row.Message);
 	}
 
 	[Fact]
