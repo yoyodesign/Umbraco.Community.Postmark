@@ -5,6 +5,7 @@ using Postmark.Exceptions;
 using Postmark.Model.MessageStreams;
 using PostmarkDotNet;
 using PostmarkDotNet.Exceptions;
+using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.HealthChecks;
 using Umbraco.Cms.Core.Mail;
 using Umbraco.Cms.Core.Models.Email;
@@ -22,9 +23,9 @@ namespace Umbraco.Community.Postmark.HealthChecks;
 /// server token, so Postmark error 10 means the token was rejected, and any other result means the token
 /// was accepted and describes the stream.
 /// <para>
-/// Postmark has no server-token API for checking sender signatures, so the From row offers a
+/// Postmark has no server-token API for checking sender signatures, so the sender address row offers a
 /// <c>Send test email</c> action instead. It sends one real email to Postmark's black-hole address, which Postmark
-/// accepts only if the From address is a verified sender, and which counts towards the monthly sending limit.
+/// accepts only if the sender address is a verified sender, and which counts towards the monthly sending limit.
 /// </para>
 /// <para>
 /// The backoffice doesn't show the status an action returns, so the action's result is kept in
@@ -38,6 +39,8 @@ namespace Umbraco.Community.Postmark.HealthChecks;
 	Group = "Postmark")]
 public class PostmarkHealthCheck(
 	IOptionsMonitor<PostmarkSettings> settingsMonitor,
+	IOptionsMonitor<GlobalSettings> globalSettingsMonitor,
+	IOptionsMonitor<ContentSettings> contentSettingsMonitor,
 	IEmailSender emailSender,
 	PostmarkTestEmailResults testEmailResults,
 	ILogger<PostmarkHealthCheck> logger)
@@ -83,9 +86,10 @@ public class PostmarkHealthCheck(
 
 		statuses.Add(CheckMessageStreamConfigured(settings));
 		statuses.Add(CheckMessageStreamValid(streamId, lookup));
-		statuses.Add(CheckFrom(settings, lookup));
+		SenderAddress? senderAddress = GetSenderAddress();
+		statuses.Add(CheckSenderAddress(senderAddress, lookup));
 
-		if (GetLastTestEmail(settings, streamId) is { } lastTestEmail)
+		if (GetLastTestEmail(settings, senderAddress, streamId) is { } lastTestEmail)
 		{
 			statuses.Add(lastTestEmail);
 		}
@@ -208,24 +212,38 @@ public class PostmarkHealthCheck(
 		};
 	}
 
-	private HealthCheckStatus CheckFrom(PostmarkSettings settings, MessageStreamLookup? lookup)
+	/// <summary>
+	/// The address every email is sent from: <c>Postmark:From</c>, else <c>Umbraco:CMS:Global:Smtp:From</c>, else
+	/// <c>Umbraco:CMS:Content:Notifications:Email</c>, as the sender works it out.
+	/// </summary>
+	private SenderAddress? GetSenderAddress()
+		=> SenderAddress.Resolve(
+			settingsMonitor.CurrentValue,
+			globalSettingsMonitor.CurrentValue,
+			contentSettingsMonitor.CurrentValue);
+
+	private HealthCheckStatus CheckSenderAddress(SenderAddress? senderAddress, MessageStreamLookup? lookup)
 	{
-		if (string.IsNullOrWhiteSpace(settings.From))
+		if (senderAddress is null)
 		{
 			return Status(
 				StatusResultType.Error,
-				"Postmark:From is not configured. Password reset and user invites are disabled until it is set " +
-				"to a sender signature or domain verified in Postmark.");
+				$"Sender address is not configured. Password reset and user invites are disabled until " +
+				$"{SenderAddress.PostmarkFromSetting} or {SenderAddress.SmtpFromSetting} is set to a sender signature or " +
+				"domain verified in Postmark.");
 		}
 
-		if (MailAddress.TryCreate(settings.From.Trim(), out MailAddress? address) == false)
+		if (MailAddress.TryCreate(senderAddress.Address, out MailAddress? address) == false)
 		{
-			return Status(StatusResultType.Error, $"Postmark:From '{settings.From}' is not a valid email address.");
+			return Status(
+				StatusResultType.Error,
+				$"Sender address '{senderAddress.Address}', from {senderAddress.Setting}, is not a valid email address.");
 		}
 
 		HealthCheckStatus status = Status(
 			StatusResultType.Success,
-			$"Postmark:From is configured: {address.Address}. Postmark only accepts it if it is a verified sender signature or domain.");
+			$"Sender address is {address.Address}, from {senderAddress.Setting}. Postmark only accepts it if it is a " +
+			"verified sender signature or domain.");
 
 		// A test send only means something when it goes through this sender with a token Postmark accepted.
 		bool tokenAccepted = lookup is { TokenAccepted: true };
@@ -239,7 +257,7 @@ public class PostmarkHealthCheck(
 					Description =
 						$"Warning: this sends one real email, which counts towards your Postmark monthly sending limit. " +
 						$"It is sent from {address.Address} to Postmark's black-hole address ({BlackHoleAddress}), which " +
-						"Postmark accepts but never delivers. Postmark rejects it if the From address is not a verified sender.",
+						"Postmark accepts but never delivers. Postmark rejects it if the sender address is not a verified sender.",
 				},
 			];
 		}
@@ -250,24 +268,26 @@ public class PostmarkHealthCheck(
 	private async Task<HealthCheckStatus> SendTestEmailAsync()
 	{
 		PostmarkSettings settings = settingsMonitor.CurrentValue;
+		SenderAddress? senderAddress = GetSenderAddress();
 		if (emailSender is not PostmarkEmailSender
 			|| string.IsNullOrWhiteSpace(settings.ServerToken)
-			|| string.IsNullOrWhiteSpace(settings.From))
+			|| senderAddress is null)
 		{
 			return Status(
 				StatusResultType.Error,
-				"The test email was not sent: Umbraco must be using the Postmark sender, and Postmark:ServerToken and Postmark:From must be set.");
+				"The test email was not sent: Umbraco must be using the Postmark sender, Postmark:ServerToken must be set, " +
+				$"and {SenderAddress.PostmarkFromSetting} or {SenderAddress.SmtpFromSetting} must be set.");
 		}
 
 		var message = new EmailMessage(
-			from: null, // Resolved by the sender from Postmark:From, as for Umbraco's own emails.
+			from: null, // Resolved by the sender from the sender address, as for Umbraco's own emails.
 			to: BlackHoleAddress,
 			subject: "Postmark health check test email",
-			body: "This email was sent by the Umbraco Postmark health check to confirm the From address is a verified sender. " +
+			body: "This email was sent by the Umbraco Postmark health check to confirm the sender address is a verified sender. " +
 				"It was sent to Postmark's black-hole address and was not delivered.",
 			isBodyHtml: false);
 
-		string from = settings.From.Trim();
+		string from = senderAddress.Address;
 		string streamId = settings.GetMessageStreamOrDefault();
 
 		HealthCheckStatus status;
@@ -277,7 +297,7 @@ public class PostmarkHealthCheck(
 
 			status = Status(
 				StatusResultType.Success,
-				$"Postmark accepted a test email from {from} through stream '{streamId}', so the From address is a verified sender. " +
+				$"Postmark accepted a test email from {from} through stream '{streamId}', so the sender address is a verified sender. " +
 				$"It counts as one email towards your monthly limit and appears in Postmark's activity tagged '{TestEmailType}'.");
 		}
 		catch (PostmarkValidationException ex)
@@ -299,14 +319,14 @@ public class PostmarkHealthCheck(
 	/// <summary>
 	/// The result of the last test email, while the settings it was sent with are still the current ones.
 	/// </summary>
-	private HealthCheckStatus? GetLastTestEmail(PostmarkSettings settings, string streamId)
+	private HealthCheckStatus? GetLastTestEmail(PostmarkSettings settings, SenderAddress? senderAddress, string streamId)
 	{
-		if (string.IsNullOrWhiteSpace(settings.ServerToken) || string.IsNullOrWhiteSpace(settings.From))
+		if (string.IsNullOrWhiteSpace(settings.ServerToken) || senderAddress is null)
 		{
 			return null;
 		}
 
-		PostmarkTestEmailResults.Entry? last = testEmailResults.GetLast(settings.ServerToken.Trim(), settings.From.Trim(), streamId);
+		PostmarkTestEmailResults.Entry? last = testEmailResults.GetLast(settings.ServerToken.Trim(), senderAddress.Address, streamId);
 		return last is null
 			? null
 			: Status(last.ResultType, $"Last test email, sent {last.SentAt:yyyy-MM-dd HH:mm:ss} UTC: {last.Message}");

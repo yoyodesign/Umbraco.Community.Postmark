@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Postmark.Exceptions;
 using PostmarkDotNet;
 using PostmarkDotNet.Exceptions;
+using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.Mail;
 using Umbraco.Cms.Core.Models.Email;
 using Umbraco.Community.Postmark.Configuration;
@@ -20,11 +21,16 @@ namespace Umbraco.Community.Postmark.Mail;
 /// are specific to the built-in SMTP sender and are ignored here: every message goes straight to Postmark.
 /// <para>
 /// Postmark only accepts verified senders, but Umbraco often puts a backoffice user's own address in From
-/// (for example on user invites). So when <c>Postmark:From</c> is set it is always used as the From address,
-/// and Umbraco's original From is moved to Reply-To.
+/// (for example on user invites). So the sender address (<c>Postmark:From</c>, else <c>Umbraco:CMS:Global:Smtp:From</c>,
+/// else <c>Umbraco:CMS:Content:Notifications:Email</c>) is always used as the From address, and Umbraco's original
+/// From is moved to Reply-To.
 /// </para>
 /// </remarks>
-public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> settingsMonitor, ILogger<PostmarkEmailSender> logger)
+public partial class PostmarkEmailSender(
+	IOptionsMonitor<PostmarkSettings> settingsMonitor,
+	IOptionsMonitor<GlobalSettings> globalSettingsMonitor,
+	IOptionsMonitor<ContentSettings> contentSettingsMonitor,
+	ILogger<PostmarkEmailSender> logger)
 	: IEmailSender
 {
 	private const string DefaultAttachmentContentType = "application/octet-stream";
@@ -62,15 +68,22 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 		=> SendInternalAsync(message, emailType);
 
 	/// <summary>
-	/// True when a server token and a From address are configured. Umbraco uses this to decide whether to
+	/// True when a server token and a sender address are configured. Umbraco uses this to decide whether to
 	/// offer password reset and user invites. Checks configuration only, without calling Postmark.
 	/// </summary>
 	public bool IsEmailConfigured()
-	{
-		PostmarkSettings settings = settingsMonitor.CurrentValue;
-		return string.IsNullOrWhiteSpace(settings.ServerToken) == false
-			&& string.IsNullOrWhiteSpace(settings.From) == false;
-	}
+		=> string.IsNullOrWhiteSpace(settingsMonitor.CurrentValue.ServerToken) == false
+			&& GetSenderAddress() is not null;
+
+	/// <summary>
+	/// The address every email is sent from: <c>Postmark:From</c>, else <c>Umbraco:CMS:Global:Smtp:From</c>, else
+	/// <c>Umbraco:CMS:Content:Notifications:Email</c>. Null when none of them is set.
+	/// </summary>
+	internal SenderAddress? GetSenderAddress()
+		=> SenderAddress.Resolve(
+			settingsMonitor.CurrentValue,
+			globalSettingsMonitor.CurrentValue,
+			contentSettingsMonitor.CurrentValue);
 
 	/// <inheritdoc cref="IsEmailConfigured"/>
 	[Obsolete("Please use IsEmailConfigured or IsEmailAvailableAsync. Scheduled for removal in Umbraco 19.")]
@@ -113,11 +126,13 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 			return;
 		}
 
-		string? from = string.IsNullOrWhiteSpace(settings.From) ? message.From : settings.From.Trim();
+		SenderAddress? senderAddress = GetSenderAddress();
+		string? from = senderAddress?.Address ?? message.From?.Trim();
 		if (string.IsNullOrWhiteSpace(from))
 		{
 			throw new InvalidOperationException(
-				$"Cannot send {emailType} email: Postmark:From is not configured and the message has no From address.");
+				$"Cannot send {emailType} email: none of {SenderAddress.PostmarkFromSetting}, {SenderAddress.SmtpFromSetting} " +
+				$"or {SenderAddress.NotificationsEmailSetting} is configured, and the message has no From address.");
 		}
 
 		// Postmark rejects the whole email if any address is invalid, so drop invalid ones as Umbraco's SMTP sender does.
@@ -128,7 +143,7 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 		}
 
 		string? replyTo = FormatAddresses(message.ReplyTo, "Reply-To", emailType)
-			?? GetReplacedFrom(message.From, settings.From, emailType);
+			?? GetReplacedFrom(message.From, senderAddress?.Address, emailType);
 
 		var postmarkMessage = new PostmarkMessage
 		{
@@ -304,12 +319,12 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 				: DefaultAttachmentContentType;
 
 	/// <summary>
-	/// Umbraco's original From, formatted for Reply-To, when <c>Postmark:From</c> replaced it with a different
+	/// Umbraco's original From, formatted for Reply-To, when the sender address replaced it with a different
 	/// address. This keeps the sender Umbraco intended (e.g. the inviting user) reachable.
 	/// </summary>
-	private string? GetReplacedFrom(string? originalFrom, string postmarkFrom, string emailType)
+	private string? GetReplacedFrom(string? originalFrom, string? senderFrom, string emailType)
 	{
-		if (string.IsNullOrWhiteSpace(postmarkFrom) || string.IsNullOrWhiteSpace(originalFrom))
+		if (string.IsNullOrWhiteSpace(senderFrom) || string.IsNullOrWhiteSpace(originalFrom))
 		{
 			return null;
 		}
@@ -323,9 +338,9 @@ public partial class PostmarkEmailSender(IOptionsMonitor<PostmarkSettings> setti
 			return null;
 		}
 
-		string replacement = MailAddress.TryCreate(postmarkFrom.Trim(), out MailAddress? parsed)
+		string replacement = MailAddress.TryCreate(senderFrom.Trim(), out MailAddress? parsed)
 			? parsed.Address
-			: postmarkFrom.Trim();
+			: senderFrom.Trim();
 
 		return string.Equals(original.Address, replacement, StringComparison.OrdinalIgnoreCase)
 			? null

@@ -14,8 +14,8 @@ email returned an error instead of the usual success response, revealing which a
 dotnet add package Umbraco.Community.Postmark
 ```
 
-Then add your Postmark server token and sender to the `Postmark` section of `appsettings.json` (see below) and
-restart the site.
+Then add your Postmark server token to the `Postmark` section of `appsettings.json`, make sure a sender address is
+set (see below), and restart the site.
 
 ## Configuration
 
@@ -25,24 +25,51 @@ Settings live in the `Postmark` section of `appsettings.json`:
 |---|---|---|
 | `Enabled` | `true` | Whether Postmark replaces Umbraco's email sender. Read at startup. |
 | `ServerToken` | empty | The Postmark Server API token. No email is sent while this is empty. |
-| `From` | empty | A verified Postmark sender, used as the From address on every email. Umbraco's own From is moved to Reply-To. |
+| `From` | empty | Optional. A verified Postmark sender to send from, instead of Umbraco's own sender address (see below). |
 | `MessageStream` | empty | The message stream ID. Falls back to `outbound`, Postmark's default transactional stream. |
 
 ```json
 {
   "Postmark": {
-    "From": "noreply@example.com",
     "MessageStream": "outbound"
+  },
+  "Umbraco": {
+    "CMS": {
+      "Global": {
+        "Smtp": {
+          "From": "noreply@example.com"
+        }
+      }
+    }
   }
 }
 ```
 
-All Postmark setup lives in this section. The package does not read Umbraco's SMTP settings, so
-`Umbraco:CMS:Global:Smtp:From` is not used as a fallback for `From`.
+### Sender address
+Every email is sent from the first of these that is set, which must be a sender signature or domain verified in
+Postmark:
 
+1. `Postmark:From`
+2. `Umbraco:CMS:Global:Smtp:From`
+3. `Umbraco:CMS:Content:Notifications:Email`
+
+Umbraco and Umbraco Forms fall back from `Smtp:From` to `Notifications:Email` in the same way. So the simplest setup
+is to set `Umbraco:CMS:Global:Smtp:From` and leave `Postmark:From` empty: Umbraco's emails and Forms' email workflows
+then all send from that address. Set `Postmark:From` only to send from a different address. Password reset and user
+invites are disabled until one of them is set.
+
+If Umbraco's email had a different From address, such as the inviting user's on a user invite, that address is moved
+to Reply-To, because Postmark only sends from verified senders.
+
+Forms checks for its own sender address (the workflow's **Sender Email**, `Smtp:From` or `Notifications:Email`)
+before sending, so a site using Forms with only `Postmark:From` set gets "Error sending email, invalid sender
+address." Set `Umbraco:CMS:Global:Smtp:From` instead.
+
+### Checking the setup
 The **Postmark** health check in the backoffice (Settings > Health Check) validates these settings against the
-Postmark API and can send a test email. The test email's result appears as a **Last test email** row once the checks
-rerun, and is shown until the site restarts or the Postmark settings change.
+Postmark API, shows which setting the sender address comes from, and can send a test email. The test email's result
+appears as a **Last test email** row once the checks rerun, and is shown until the site restarts or the settings
+change.
 
 Before sending a password reset, Umbraco asks the package whether Postmark is available. The package checks that
 Postmark accepts the server token and that the message stream can send email. If not, the backoffice login screen

@@ -38,7 +38,9 @@ public class PostmarkSettings
 
 	/// <summary>
 	/// The verified Postmark sender used as the From address on every email. Umbraco's own From
-	/// (e.g. the inviting user's address) is moved to Reply-To. Email is not sent while this is empty.
+	/// (e.g. the inviting user's address) is moved to Reply-To. Optional: when empty, Umbraco's
+	/// <c>Umbraco:CMS:Global:Smtp:From</c> is used, then <c>Umbraco:CMS:Content:Notifications:Email</c>
+	/// (see <see cref="SenderAddress"/>). Email is not sent while none of them is set.
 	/// </summary>
 	public string From { get; set; } = string.Empty;
 }
